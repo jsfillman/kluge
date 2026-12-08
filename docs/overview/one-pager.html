@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Kluge</title>
+<style>
+  @page { size: 11in 8.5in; margin: 0; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 11in;
+    height: 8.5in;
+    overflow: hidden;
+    background: #f3f1ea;
+    color: #141715;
+    font-family: Inter, "Liberation Sans", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .sheet {
+    width: 11in;
+    height: 8.5in;
+    display: flex;
+    flex-direction: column;
+    background: #f3f1ea;
+  }
+  header {
+    height: 0.98in;
+    background: #050605;
+    display: flex;
+    align-items: center;
+    padding: 0 0.42in;
+    gap: 0.32in;
+  }
+  header img {
+    height: 0.68in;
+    width: auto;
+    display: block;
+  }
+  .brand {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 0.05in;
+  }
+  .kicker {
+    font-size: 8pt;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: #3d9a68;
+    font-weight: 600;
+  }
+  .brand p {
+    color: #f3f1ea;
+    font-size: 12.5pt;
+    font-weight: 500;
+    letter-spacing: -0.015em;
+  }
+  .body {
+    flex: 1;
+    padding: 0.22in 0.42in 0.14in;
+    display: flex;
+    flex-direction: column;
+    gap: 0.12in;
+  }
+  h1 {
+    font-size: 26pt;
+    line-height: 1.02;
+    letter-spacing: -0.03em;
+    font-weight: 600;
+    color: #101311;
+  }
+  .deck {
+    font-size: 11pt;
+    line-height: 1.35;
+    color: #2a332e;
+    max-width: 9.6in;
+  }
+  .command {
+    background: #101311;
+    color: #f4f1ea;
+    border-radius: 4px;
+    padding: 0.1in 0.16in;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.16in;
+  }
+  .command code {
+    font-family: "JetBrains Mono", "Cascadia Mono", ui-monospace, monospace;
+    font-size: 10.25pt;
+    font-weight: 450;
+  }
+  .command span {
+    font-size: 7.5pt;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: #3d9a68;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .benefits {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr 1fr;
+    gap: 0.16in;
+  }
+  article h2 {
+    font-size: 8pt;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: #1c6b45;
+    font-weight: 650;
+    margin-bottom: 0.04in;
+  }
+  article p {
+    font-size: 9pt;
+    line-height: 1.35;
+    color: #24302a;
+  }
+  .shot {
+    display: flex;
+    flex-direction: column;
+  }
+  .shot .kicker { margin-bottom: 0.05in; }
+  .frame {
+    background: #070908;
+    border-radius: 6px;
+    overflow: hidden;
+    line-height: 0;
+  }
+  .frame img {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+  .shot figcaption {
+    margin-top: 0.06in;
+    font-size: 9pt;
+    line-height: 1.3;
+    color: #24302a;
+  }
+  footer {
+    height: 0.3in;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 0.42in;
+    border-top: 1.5px solid #1c6b45;
+    font-size: 8pt;
+    color: #3d4a42;
+  }
+  footer strong {
+    letter-spacing: 0.2em;
+    font-weight: 700;
+    color: #1c6b45;
+  }
+</style>
+</head>
+<body>
+  <div class="sheet">
+    <header>
+      <img src="logo.jpg" alt="Kluge" />
+      <div class="brand">
+        <div class="kicker">The front door to GPU work</div>
+        <p>Ask for the machines. See when they are yours.</p>
+      </div>
+    </header>
+    <div class="body">
+      <h1>One sentence to start. A clear answer when it shouldn’t.</h1>
+      <p class="deck">Kluge is how a research team asks for GPUs. Say the job in plain language. If it should not run, the answer comes back with the reason and the fix, before anyone waits in line.</p>
+      <div class="command">
+        <code>kluge run train.py on 8 h100 across 4 for 6 hours into results</code>
+        <span>The whole request</span>
+      </div>
+      <div class="benefits">
+        <article>
+          <h2>Researchers</h2>
+          <p>Describe the run the way you already talk about it. Bring the scripts you have. Close the laptop. The work continues.</p>
+        </article>
+        <article>
+          <h2>A fair line</h2>
+          <p>Brief jobs keep moving. A run that needs the machines for weeks does not freeze the lab, and it is not forgotten.</p>
+        </article>
+        <article>
+          <h2>Priority</h2>
+          <p>For a time, the projects that matter go first, for the people you name. The advantage follows the work. A side project stays in the ordinary line, and it still runs.</p>
+        </article>
+        <article>
+          <h2>The folder</h2>
+          <p>The project appears on the workstation like a drive. Drag a file in. Drag one result out. The huge files stay put until you take them.</p>
+        </article>
+      </div>
+      <figure class="shot">
+        <div class="kicker">The picture the lab shares</div>
+        <div class="frame">
+          <img src="dashboard.png" alt="Kluge showing cluster load, your jobs, and when each one starts and finishes" />
+        </div>
+        <figcaption>The whole lab. Your share of it. When a job should start, and when it should finish.</figcaption>
+      </figure>
+    </div>
+    <footer>
+      <strong>KLUGE</strong>
+      <span>GPU work, in one sentence.</span>
+    </footer>
+  </div>
+</body>
+</html>
