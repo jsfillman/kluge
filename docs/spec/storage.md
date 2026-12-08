@@ -58,7 +58,7 @@ The pod still mounts the team root, read-write, and nowhere else. The cache serv
 
 `kluge files`, `kluge outputs`, and `kluge fetch` are exact words, like `menu`. They are not in the prefix tree.
 
-- `kluge files DIR` fills `DIR` from the cache and writes changes back as chunks.
+- `kluge files DIR` fills `DIR` from the cache and writes changes back as chunks. Drag and drop is that same protocol. A file dropped onto the working tree is a cache put when `classify` says cache, and an object put when it says object. A file dragged out of an object name is `kluge fetch` of that one key. A drop never copies the rest of the bucket, and a drop outside the team root is refused.
 - `kluge outputs NAME` prints the object list for that run.
 - `kluge fetch NAME PATH` downloads that one object.
 

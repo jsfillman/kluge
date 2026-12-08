@@ -44,6 +44,7 @@ Phrases have their own prefix tree. `a` is `attach` after `kluge`, and `across` 
 | `w` | `with` | One `KEY=VAL`. Repeatable in a layer. A later layer that sets `with` replaces the earlier pairs |
 | `t` | `team` | The account that is charged. Slurm's account maps here |
 | `d` | `dir` | Working directory on the shared filesystem |
+| `p` | `project` | The work a priority window may bump. Not the billing account. See [queue](queue.md) |
 
 `from` is a whole-word synonym of `use`. `as` is a whole-word synonym of `name`. `f` stays `for`.
 
@@ -51,7 +52,7 @@ There is no second phrase for "GPUs per node." `on 8 h100` is one machine. `acro
 
 Leading dashes are ignored on a phrase name, so `--on`, `-on`, `on`, and `o` match the same way. There is no separate short-flag alphabet.
 
-Free first letters for later phrases: `b e g h j k l m p q v x y z`.
+Free first letters for later phrases: `b e g h j k l m q v x y z`.
 
 ## Where a value comes from
 

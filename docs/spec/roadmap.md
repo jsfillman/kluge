@@ -31,7 +31,7 @@ Declared output sync and the menu-bar app are specified in [language](language.m
 
 ## Tickets for the rest
 
-The board's later epics are the plan for this document. E17 is the rest of the first build. E18 is the second build. E19 is [storage](storage.md). E20 is the list below. E8-T3 and E10-T3 stay blocked until a GPU node and a Mac.
+The board's later epics are the plan for this document. E17 is the rest of the first build. E18 is the second build. E19 is [storage](storage.md). E20 is the list below. E21 is [queue](queue.md): the small-job reserve, temporary project priority, and the evidence check. E22 is the load view in that same document. E8-T3 and E10-T3 stay blocked until a GPU node and a Mac.
 
 ## Later, only with a reason
 
