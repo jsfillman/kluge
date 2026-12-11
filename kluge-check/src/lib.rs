@@ -271,10 +271,48 @@ fn node_fact(node: &serde_json::Value, occupied: &std::collections::BTreeSet<Str
     })
 }
 
+pub fn resolve_gpu_prefix(shape: &GpuShape, kinds: &[String]) -> Result<GpuShape, Diagnostic> {
+    let mut matched = Vec::new();
+    for kind in kinds {
+        if kind.starts_with(&shape.kind) && !matched.iter().any(|item: &String| item == kind) {
+            matched.push(kind.clone());
+        }
+    }
+    match matched.len() {
+        1 => Ok(GpuShape {
+            count: shape.count,
+            kind: matched[0].clone(),
+        }),
+        0 => Err(plain(
+            Code::PoolType,
+            "gpu type is not on the reserved pool",
+            1,
+            &shape.kind,
+        )),
+        _ => Err(plain(
+            Code::ParseAmbiguous,
+            matched.join(" "),
+            1,
+            &shape.kind,
+        )),
+    }
+}
+
 pub fn check_pool(spec: &Spec, nodes: &[NodeFact], quota: u32) -> Vec<Diagnostic> {
-    let Some(shape) = spec.on.as_ref() else {
+    let Some(requested) = spec.on.as_ref() else {
         return Vec::new();
     };
+    let mut kinds = Vec::new();
+    for node in nodes {
+        if !kinds.contains(&node.kind) {
+            kinds.push(node.kind.clone());
+        }
+    }
+    let resolved = match resolve_gpu_prefix(requested, &kinds) {
+        Ok(shape) => shape,
+        Err(diagnostic) => return vec![diagnostic],
+    };
+    let shape = &resolved;
     let matching: Vec<&NodeFact> = nodes.iter().filter(|node| node.kind == shape.kind).collect();
     if matching.is_empty() {
         return vec![plain(Code::PoolType, "gpu type is not on the reserved pool", 1, &shape.kind)];
