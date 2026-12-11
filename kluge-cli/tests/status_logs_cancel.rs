@@ -39,7 +39,9 @@ fn status_lists_and_selects_a_prefix() {
     assert!(out.contains("ablation") && out.contains("other"), "{out}");
     let (code, out) = execute(&args(&["kluge", "status", "ab"]), &api);
     assert_eq!(code, 0);
-    assert_eq!(out, "ablation");
+    assert!(out.contains("ablation"), "{out}");
+    assert!(!out.contains("other"), "{out}");
+    assert!(out.contains("NAME"), "{out}");
     let api = Api {
         names: vec!["ablation".to_string(), "absolute".to_string()],
         log: String::new(),

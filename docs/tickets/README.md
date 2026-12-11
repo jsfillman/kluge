@@ -60,7 +60,7 @@ The current ticket is the first row that is `open`, whose dependencies are all `
 | [E15-T3](E15-T3.md) | done | E15-T1, E13-T2 | Poll nodes and runs |
 | [E16-T1](E16-T1.md) | done | E15-T2, E13-T1 | Admit over TLS |
 | [E16-T2](E16-T2.md) | done | E15-T3, E13-T2 | A polled run is posted |
-| [E17-T1](E17-T1.md) | open | E16-T2 | Status table |
+| [E17-T1](E17-T1.md) | done | E16-T2 | Status table |
 | [E17-T2](E17-T2.md) | open | E17-T1 | Log stream |
 | [E17-T3](E17-T3.md) | open | E15-T1 | GPU prefix |
 | [E17-T4](E17-T4.md) | open | E3-T3, E17-T3 | Completion |

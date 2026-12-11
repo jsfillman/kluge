@@ -79,6 +79,10 @@ pub struct StoredRun {
     pub yaml: String,
     pub log: String,
     pub deleted: bool,
+    pub state: String,
+    pub gpus: u64,
+    pub started: std::time::SystemTime,
+    pub explain: String,
 }
 
 pub struct State {
@@ -149,12 +153,8 @@ pub fn poll_once(base: &str, state: &mut State) -> Result<(), String> {
                 let _ = HttpCluster { base }.create(&yaml);
             }
             if !state.runs.iter().any(|item| item.name == name) {
-                state.runs.push(StoredRun {
-                    name,
-                    yaml,
-                    log: String::new(),
-                    deleted: false,
-                });
+                let explain = explain_of(&admit(&run));
+                push_run(state, &run.spec, yaml, explain);
             }
         }
     }
@@ -396,16 +396,7 @@ fn dispatch(
         ("POST", "/check") => handle_check(method, body, &state.context),
         ("POST", "/admit") => admit_review(body, &state.context),
         ("POST", "/runs") => post_run(body, &mut state),
-        ("GET", "/runs") => (
-            200,
-            state
-                .runs
-                .iter()
-                .filter(|run| !run.deleted)
-                .map(|run| run.name.clone())
-                .collect::<Vec<_>>()
-                .join("\n"),
-        ),
+        ("GET", "/runs") => (200, runs_json(&state.runs)),
         ("GET", path) if path.starts_with("/runs/") && path.ends_with("/logs") => {
             let name = &path["/runs/".len()..path.len() - "/logs".len()];
             match state.runs.iter().find(|run| run.name == name) {
@@ -450,14 +441,55 @@ fn post_run(body: &str, state: &mut State) -> (u16, String) {
         if let Some(base) = state.apiserver.clone() {
             let _ = HttpCluster { base }.create(&yaml);
         }
-        state.runs.push(StoredRun {
-            name: name.clone(),
-            yaml,
-            log: String::new(),
-            deleted: false,
-        });
+        let explain = explain_of(&admit(&run));
+        push_run(state, &run.spec, yaml, explain);
     }
     (200, serde_json::json!({ "name": name }).to_string())
+}
+
+fn push_run(state: &mut State, spec: &Spec, yaml: String, explain: String) {
+    let per = spec.on.as_ref().map(|shape| shape.count).unwrap_or(0);
+    state.runs.push(StoredRun {
+        name: spec.name.clone().unwrap_or_else(|| "kluge".to_string()),
+        yaml,
+        log: String::new(),
+        deleted: false,
+        state: "pending".to_string(),
+        gpus: u64::from(per) * u64::from(spec.across.max(1)),
+        started: std::time::SystemTime::now(),
+        explain,
+    });
+}
+
+fn explain_of(decision: &Admission) -> String {
+    decision
+        .diagnostics
+        .iter()
+        .find(|item| item.severity == kluge_check::Severity::Note)
+        .map(|item| item.message.clone())
+        .unwrap_or_default()
+}
+
+fn runs_json(runs: &[StoredRun]) -> String {
+    let now = std::time::SystemTime::now();
+    let rows: Vec<_> = runs
+        .iter()
+        .filter(|run| !run.deleted)
+        .map(|run| {
+            let age = now
+                .duration_since(run.started)
+                .map(|wait| wait.as_secs())
+                .unwrap_or(0);
+            serde_json::json!({
+                "name": run.name,
+                "state": run.state,
+                "gpus": run.gpus,
+                "age": age,
+                "explain": run.explain,
+            })
+        })
+        .collect();
+    serde_json::to_string(&rows).unwrap_or_else(|_| "[]".to_string())
 }
 
 fn http_get(base: &str, path: &str) -> Result<String, String> {

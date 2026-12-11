@@ -231,7 +231,10 @@ fn main_api(args: &[String], base: &str) -> (i32, String) {
     let verb = args.get(1).map(String::as_str).unwrap_or("");
     match match_verb(verb) {
         Match::One("run") => submit_api(args, base),
-        Match::One("status") => api_text(base, "GET", "/runs", ""),
+        Match::One("status") => match api_text(base, "GET", "/runs", "") {
+            (0, body) => status_from_body(&body, args.get(2).map(String::as_str)),
+            other => other,
+        },
         Match::One("logs") => {
             let Some(name) = args.get(2) else {
                 return (1, "logs needs a run".to_string());
@@ -434,17 +437,106 @@ fn dispatch_read(args: &[String], client: &dyn CheckClient) -> Option<(i32, Stri
     }
 }
 
+#[derive(Clone)]
+struct StatusRow {
+    name: String,
+    state: String,
+    gpus: u64,
+    age: u64,
+    explain: String,
+}
+
 fn show_status(name: Option<&str>, client: &dyn CheckClient) -> (i32, String) {
-    let names = client.list().unwrap_or_default();
-    let Some(name) = name else {
-        return (0, names.join("\n"));
+    let rows = client
+        .list()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|item| StatusRow {
+            name: item,
+            state: "pending".to_string(),
+            gpus: 0,
+            age: 0,
+            explain: String::new(),
+        })
+        .collect::<Vec<_>>();
+    render_status(&rows, name, Some(client))
+}
+
+fn status_from_body(body: &str, name: Option<&str>) -> (i32, String) {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(body) else {
+        return (0, body.to_string());
     };
-    let hits: Vec<_> = names.into_iter().filter(|item| item.starts_with(name)).collect();
+    let rows = value
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .map(|item| StatusRow {
+                    name: item["name"].as_str().unwrap_or("").to_string(),
+                    state: item["state"].as_str().unwrap_or("pending").to_string(),
+                    gpus: item["gpus"].as_u64().unwrap_or(0),
+                    age: item["age"].as_u64().unwrap_or(0),
+                    explain: item["explain"].as_str().unwrap_or("").to_string(),
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    render_status(&rows, name, None)
+}
+
+fn render_status(
+    rows: &[StatusRow],
+    name: Option<&str>,
+    client: Option<&dyn CheckClient>,
+) -> (i32, String) {
+    let Some(name) = name else {
+        return (0, status_table(rows));
+    };
+    let hits: Vec<_> = rows
+        .iter()
+        .filter(|row| row.name.starts_with(name))
+        .cloned()
+        .collect();
     match hits.len() {
-        1 => (0, hits[0].clone()),
+        1 => {
+            let mut row = hits[0].clone();
+            if row.explain.is_empty() {
+                if let Some(client) = client {
+                    if let Ok(diagnostic) = client.explain(&row.name) {
+                        row.explain = diagnostic.message;
+                    }
+                }
+            }
+            let mut out = status_table(std::slice::from_ref(&row));
+            if !row.explain.is_empty() {
+                out.push('\n');
+                out.push_str(&row.explain);
+            }
+            (0, out)
+        }
         0 => (1, format!("unknown run {name}")),
-        _ => (1, format!("parse.ambiguous {}", hits.join(" "))),
+        _ => (
+            1,
+            format!(
+                "parse.ambiguous {}",
+                hits.iter()
+                    .map(|row| row.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            ),
+        ),
     }
+}
+
+fn status_table(rows: &[StatusRow]) -> String {
+    let mut lines = vec!["NAME STATE GPUS AGE".to_string()];
+    for row in rows {
+        lines.push(format!(
+            "{} {} {} {}",
+            row.name, row.state, row.gpus, row.age
+        ));
+    }
+    lines.join("\n")
 }
 
 fn show_logs(name: Option<&str>, client: &dyn CheckClient) -> (i32, String) {
