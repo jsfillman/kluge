@@ -326,6 +326,35 @@ fn main_api(args: &[String], base: &str) -> (i32, String) {
             };
             api_text(base, "DELETE", &format!("/runs/{name}"), "")
         }
+        Match::One("explain") => {
+            let Some(name) = args.get(2) else {
+                return (1, "explain needs a run".to_string());
+            };
+            match api_text(base, "GET", &format!("/runs/{name}/explain"), "") {
+                (0, body) => match serde_json::from_str::<kluge_check::Diagnostic>(&body) {
+                    Ok(diagnostic) => {
+                        let code = if diagnostic.severity == kluge_check::Severity::Error {
+                            1
+                        } else {
+                            0
+                        };
+                        (code, kluge_check::render(&diagnostic))
+                    }
+                    Err(_) => (0, body),
+                },
+                other => other,
+            }
+        }
+        Match::One("debug") => match debug_sentence(args) {
+            Ok((sentence, _)) => (0, sentence),
+            Err(err) => (1, err),
+        },
+        Match::One("attach") => {
+            let Some(name) = args.get(2) else {
+                return (1, "attach needs a run".to_string());
+            };
+            api_text(base, "GET", &format!("/runs/{name}/attach"), "")
+        }
         _ => main_args(args),
     }
 }
@@ -659,13 +688,10 @@ fn cancel_run(name: Option<&str>, client: &dyn CheckClient) -> (i32, String) {
     }
 }
 
-fn debug_run(args: &[String], client: &dyn CheckClient) -> (i32, String) {
+fn debug_sentence(args: &[String]) -> Result<(String, Spec), String> {
     let mut positional = vec![args[0].clone(), "run".to_string()];
     positional.extend(args.iter().skip(2).cloned());
-    let spec = match parse_invocation(&positional) {
-        Ok(spec) => spec,
-        Err(err) => return (1, err),
-    };
+    let spec = parse_invocation(&positional)?;
     let kind = spec
         .on
         .as_ref()
@@ -675,6 +701,14 @@ fn debug_run(args: &[String], client: &dyn CheckClient) -> (i32, String) {
     rewritten.on = Some(kluge_check::GpuShape { count: 1, kind });
     rewritten.across = 1;
     let sentence = kluge_check::render_sentence(&rewritten);
+    Ok((sentence, rewritten))
+}
+
+fn debug_run(args: &[String], client: &dyn CheckClient) -> (i32, String) {
+    let (sentence, rewritten) = match debug_sentence(args) {
+        Ok(pair) => pair,
+        Err(err) => return (1, err),
+    };
     match client.submit(&rewritten) {
         Ok(_) => (0, sentence),
         Err(err) => (1, err),

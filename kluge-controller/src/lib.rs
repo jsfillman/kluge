@@ -397,6 +397,20 @@ fn dispatch(
         ("POST", "/admit") => admit_review(body, &state.context),
         ("POST", "/runs") => post_run(body, &mut state),
         ("GET", "/runs") => (200, runs_json(&state.runs)),
+        ("GET", path) if path.starts_with("/runs/") && path.ends_with("/explain") => {
+            let name = &path["/runs/".len()..path.len() - "/explain".len()];
+            match state.runs.iter().find(|run| run.name == name && !run.deleted) {
+                Some(run) => (200, explain_body(run)),
+                None => (404, String::new()),
+            }
+        }
+        ("GET", path) if path.starts_with("/runs/") && path.ends_with("/attach") => {
+            let name = &path["/runs/".len()..path.len() - "/attach".len()];
+            match state.runs.iter().find(|run| run.name == name && !run.deleted) {
+                Some(run) => (200, format!("pod/{}", run.name)),
+                None => (404, String::new()),
+            }
+        }
         ("GET", path) if path.starts_with("/runs/") && path.ends_with("/logs") => {
             let name = &path["/runs/".len()..path.len() - "/logs".len()];
             match state.runs.iter().find(|run| run.name == name) {
@@ -459,6 +473,24 @@ fn push_run(state: &mut State, spec: &Spec, yaml: String, explain: String) {
         started: std::time::SystemTime::now(),
         explain,
     });
+}
+
+fn explain_body(run: &StoredRun) -> String {
+    let diagnostic = kluge_check::Diagnostic {
+        code: kluge_check::Code::PoolWaiting,
+        severity: kluge_check::Severity::Note,
+        message: run.explain.clone(),
+        span: kluge_check::Span {
+            file: run.name.clone(),
+            line: 1,
+            column: 1,
+            text: run.name.clone(),
+            label: None,
+        },
+        notes: Vec::new(),
+        suggestions: Vec::new(),
+    };
+    serde_json::to_string(&diagnostic).unwrap_or_else(|_| run.explain.clone())
 }
 
 fn explain_of(decision: &Admission) -> String {

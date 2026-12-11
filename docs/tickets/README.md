@@ -69,7 +69,7 @@ The current ticket is the first row that is `open`, whose dependencies are all `
 | [E17-T7](E17-T7.md) | done | E5-T2 | Directories on disk |
 | [E17-T8](E17-T8.md) | done | E12-T5, E13-T4 | Export values |
 | [E18-T1](E18-T1.md) | done | E17-T1, E9-T1 | Watch frame |
-| [E18-T2](E18-T2.md) | open | E18-T1, E9-T2, E9-T3, E13-T4 | Explain, debug, and attach on the API |
+| [E18-T2](E18-T2.md) | done | E18-T1, E9-T2, E9-T3, E13-T4 | Explain, debug, and attach on the API |
 | [E18-T3](E18-T3.md) | open | E18-T2 | Pending reasons |
 | [E19-T1](E19-T1.md) | open | E10-T1 | Classify a path |
 | [E19-T2](E19-T2.md) | open | E19-T1 | Chunk cache |
