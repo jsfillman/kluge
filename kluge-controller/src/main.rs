@@ -40,7 +40,7 @@ fn main() {
             max_wall_secs: wall_seconds(&wall),
         },
         nodes,
-        quota: u32::MAX,
+        quota: kluge_controller::team_quota(std::env::var("KLUGE_TEAM_MAX_GPUS").ok().as_deref()),
         fs: FsView {
             root: root.clone(),
             existing: vec![root],

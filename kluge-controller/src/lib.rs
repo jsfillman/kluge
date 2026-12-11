@@ -621,6 +621,13 @@ fn content_length(headers: &str) -> usize {
         .unwrap_or(0)
 }
 
+pub fn team_quota(raw: Option<&str>) -> u32 {
+    match raw.map(str::trim).filter(|value| !value.is_empty()) {
+        Some(value) => value.parse().unwrap_or(u32::MAX),
+        None => u32::MAX,
+    }
+}
+
 pub fn admit(run: &Run) -> Admission {
     let mut diagnostics = Vec::new();
     diagnostics.extend(kluge_check::check_pool(&run.spec, &run.nodes, run.quota));

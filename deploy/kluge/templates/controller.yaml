@@ -34,5 +34,7 @@ spec:
               value: {{ .Values.team.root | quote }}
             - name: KLUGE_TEAM_MAX_WALL
               value: {{ .Values.team.maxWall | quote }}
+            - name: KLUGE_TEAM_MAX_GPUS
+              value: {{ .Values.team.maxGpus | quote }}
             - name: KLUGE_IMAGE_REQUIRE_DIGEST
               value: {{ .Values.image.requireDigest | quote }}
