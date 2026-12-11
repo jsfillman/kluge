@@ -170,6 +170,23 @@ pub fn on_interrupt(follow: &mut LogFollow) {
     follow.stop = true;
 }
 
+pub fn follow_log(
+    fetch: &mut dyn FnMut(&mut LogFollow) -> Option<String>,
+    follow: &mut LogFollow,
+) -> String {
+    let mut out = String::new();
+    if let Some(chunk) = fetch(follow) {
+        out.push_str(&chunk);
+    }
+    while !follow.stop {
+        match fetch(follow) {
+            Some(chunk) if !chunk.is_empty() && !follow.stop => out.push_str(&chunk),
+            _ => break,
+        }
+    }
+    out
+}
+
 pub fn install_completion(home: &std::path::Path) -> std::io::Result<()> {
     let dir = home.join(".kluge");
     std::fs::create_dir_all(&dir)?;
@@ -267,11 +284,30 @@ fn submit_api(args: &[String], base: &str) -> (i32, String) {
     match api_call(base, "POST", "/runs", &body) {
         Ok((200, response)) => {
             let mut out = kluge_check::render_sentence(&spec);
+            let mut run_name = None;
             if let Ok(value) = serde_json::from_str::<serde_json::Value>(&response) {
                 if let Some(name) = value.get("name").and_then(|item| item.as_str()) {
                     out.push_str(name);
                     out.push('\n');
+                    run_name = Some(name.to_string());
                 }
+            }
+            if let Some(run_name) = run_name {
+                let path = format!("/runs/{run_name}/logs");
+                let host = base.to_string();
+                let mut follow = LogFollow {
+                    stop: false,
+                    cancelled: false,
+                };
+                let logged = follow_log(
+                    &mut |_| match api_text(&host, "GET", &path, "") {
+                        (0, chunk) if !chunk.is_empty() => Some(chunk),
+                        _ => None,
+                    },
+                    &mut follow,
+                );
+                let _ = follow.cancelled;
+                out.push_str(&logged);
             }
             (0, out)
         }
