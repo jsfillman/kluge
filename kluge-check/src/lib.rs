@@ -460,6 +460,97 @@ pub fn check_pool(spec: &Spec, nodes: &[NodeFact], quota: u32) -> Vec<Diagnostic
     Vec::new()
 }
 
+pub fn pending_reason(workload: &str, pods: &str) -> Option<String> {
+    let workload: serde_json::Value = serde_json::from_str(workload).ok()?;
+    let pods: serde_json::Value =
+        serde_json::from_str(pods).unwrap_or_else(|_| serde_json::json!({"items": []}));
+    let conditions = workload
+        .pointer("/status/conditions")
+        .and_then(|value| value.as_array());
+    let admitted = conditions.into_iter().flatten().any(|condition| {
+        condition.get("type").and_then(|item| item.as_str()) == Some("Admitted")
+            && condition.get("status").and_then(|item| item.as_str()) == Some("True")
+    });
+    if !admitted {
+        for condition in conditions.into_iter().flatten() {
+            let message = condition
+                .get("message")
+                .and_then(|item| item.as_str())
+                .unwrap_or("");
+            let reason = condition
+                .get("reason")
+                .and_then(|item| item.as_str())
+                .unwrap_or("");
+            if message.to_ascii_lowercase().contains("quota") {
+                return Some(message.to_string());
+            }
+            if reason == "PodsReady" || message.contains("not all runnable") {
+                return Some(message.to_string());
+            }
+        }
+    }
+    if let Some(reason) = waiting_pull(&pods) {
+        return Some(format!("image pull: {reason}"));
+    }
+    if admitted && unschedulable(&pods) {
+        return Some("the pool is full".to_string());
+    }
+    None
+}
+
+pub fn explain_line(existing: &str, workload: &str, pods: &str) -> String {
+    if !existing.is_empty() {
+        return existing.to_string();
+    }
+    pending_reason(workload, pods).unwrap_or_default()
+}
+
+fn waiting_pull(pods: &serde_json::Value) -> Option<String> {
+    for pod in pods
+        .get("items")
+        .and_then(|value| value.as_array())
+        .into_iter()
+        .flatten()
+    {
+        if pod.pointer("/status/phase").and_then(|item| item.as_str()) != Some("Pending") {
+            continue;
+        }
+        for status in pod
+            .pointer("/status/containerStatuses")
+            .and_then(|value| value.as_array())
+            .into_iter()
+            .flatten()
+        {
+            let reason = status
+                .pointer("/state/waiting/reason")
+                .and_then(|item| item.as_str())
+                .unwrap_or("");
+            if reason == "ImagePullBackOff" || reason == "ErrImagePull" {
+                return Some(reason.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn unschedulable(pods: &serde_json::Value) -> bool {
+    pods.get("items")
+        .and_then(|value| value.as_array())
+        .into_iter()
+        .flatten()
+        .any(|pod| {
+            pod.pointer("/status/phase").and_then(|item| item.as_str()) == Some("Pending")
+                && pod
+                    .pointer("/status/conditions")
+                    .and_then(|value| value.as_array())
+                    .into_iter()
+                    .flatten()
+                    .any(|condition| {
+                        condition.get("reason").and_then(|item| item.as_str()) == Some("Unschedulable")
+                    })
+        })
+}
+
 pub fn render_workload(spec: &Spec) -> String {
     let name = spec.name.as_deref().unwrap_or("kluge");
     let deadline = spec.duration.map(|d| d.as_secs()).unwrap_or(0);
