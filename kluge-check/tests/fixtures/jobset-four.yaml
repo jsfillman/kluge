@@ -2,12 +2,15 @@ apiVersion: jobset.x-k8s.io/v1alpha2
 kind: JobSet
 metadata:
   name: ablation
+  labels:
+    kueue.x-k8s.io/queue-name: kluge
 spec:
   replicatedJobs:
   - name: workers
     replicas: 4
     template:
       spec:
+        suspend: true
         parallelism: 1
         completions: 1
         activeDeadlineSeconds: 3600

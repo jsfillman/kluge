@@ -64,7 +64,7 @@ The current ticket is the first row that is `open`, whose dependencies are all `
 | [E17-T2](E17-T2.md) | done | E17-T1 | Log stream |
 | [E17-T3](E17-T3.md) | done | E15-T1 | GPU prefix |
 | [E17-T4](E17-T4.md) | done | E3-T3, E17-T3 | Completion |
-| [E17-T5](E17-T5.md) | open | E4-T3, E7-T1 | Kueue queue |
+| [E17-T5](E17-T5.md) | done | E4-T3, E7-T1 | Kueue queue |
 | [E17-T6](E17-T6.md) | open | E5-T1, E7-T1 | Quota from the chart |
 | [E17-T7](E17-T7.md) | open | E5-T2 | Directories on disk |
 | [E17-T8](E17-T8.md) | open | E12-T5, E13-T4 | Export values |

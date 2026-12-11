@@ -13,11 +13,24 @@ fn spec(extra: &str) -> kluge_check::Spec {
 #[test]
 fn job_one_matches_fixture() {
     let expected = include_str!("fixtures/job-one.yaml");
-    assert_eq!(render_workload(&spec("")), expected);
+    let rendered = render_workload(&spec(""));
+    assert!(
+        rendered.contains("kueue.x-k8s.io/queue-name: kluge"),
+        "{rendered}"
+    );
+    assert!(rendered.contains("suspend: true"), "{rendered}");
+    assert_eq!(rendered, expected);
 }
 
 #[test]
 fn jobset_four_matches_fixture() {
     let expected = include_str!("fixtures/jobset-four.yaml");
-    assert_eq!(render_workload(&spec("across 4\n")), expected);
+    let rendered = render_workload(&spec("across 4\n"));
+    assert!(
+        rendered.contains("kueue.x-k8s.io/queue-name: kluge"),
+        "{rendered}"
+    );
+    let child = rendered.split("replicatedJobs:").nth(1).unwrap_or("");
+    assert!(child.contains("suspend: true"), "{rendered}");
+    assert_eq!(rendered, expected);
 }

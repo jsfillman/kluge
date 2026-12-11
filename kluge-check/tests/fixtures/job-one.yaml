@@ -2,7 +2,10 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: ablation
+  labels:
+    kueue.x-k8s.io/queue-name: kluge
 spec:
+  suspend: true
   activeDeadlineSeconds: 3600
   template:
     spec:
