@@ -111,6 +111,74 @@ pub struct FsView {
     pub links: Vec<(String, String)>,
 }
 
+pub fn inspect_root(
+    root: &std::path::Path,
+    dir: &std::path::Path,
+    into: Option<&std::path::Path>,
+) -> Vec<Diagnostic> {
+    let mut diagnostics = inspect_one(root, dir, "dir");
+    if let Some(into) = into {
+        diagnostics.extend(inspect_one(root, into, "into"));
+    }
+    diagnostics
+}
+
+fn inspect_one(root: &std::path::Path, path: &std::path::Path, label: &str) -> Vec<Diagnostic> {
+    let text = path.display().to_string();
+    if !normalize_path(path).starts_with(&normalize_path(root)) {
+        return vec![plain(
+            Code::PathEscape,
+            format!("{label} leaves the team root"),
+            1,
+            text,
+        )];
+    }
+    let meta = match std::fs::metadata(path) {
+        Ok(meta) => meta,
+        Err(_) => {
+            return vec![plain(
+                Code::PathMissing,
+                format!("{label} does not exist"),
+                1,
+                text,
+            )]
+        }
+    };
+    if let (Ok(real_root), Ok(real_path)) = (root.canonicalize(), path.canonicalize()) {
+        if !real_path.starts_with(&real_root) {
+            return vec![plain(
+                Code::PathEscape,
+                format!("{label} leaves the team root"),
+                1,
+                text,
+            )];
+        }
+    }
+    if !meta.is_dir() || std::os::unix::fs::PermissionsExt::mode(&meta.permissions()) & 0o200 == 0 {
+        return vec![plain(
+            Code::PathMissing,
+            format!("{label} is not writable"),
+            1,
+            text,
+        )];
+    }
+    Vec::new()
+}
+
+fn normalize_path(path: &std::path::Path) -> std::path::PathBuf {
+    let mut stack = std::path::PathBuf::new();
+    for part in path.components() {
+        match part {
+            std::path::Component::ParentDir => {
+                stack.pop();
+            }
+            std::path::Component::CurDir => {}
+            other => stack.push(other.as_os_str()),
+        }
+    }
+    stack
+}
+
 pub fn check_paths(spec: &Spec, fs: &FsView) -> Vec<Diagnostic> {
     let mut diagnostics = Vec::new();
     for (label, value) in [("dir", spec.dir.as_deref()), ("into", spec.into.as_deref())] {
