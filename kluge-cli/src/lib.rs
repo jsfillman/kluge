@@ -107,10 +107,22 @@ pub fn complete(
     files: &[String],
     gpus: &[String],
     runs: &[String],
+    counts: &[String],
 ) -> Vec<String> {
     let last = previous.last().map(String::as_str).unwrap_or("");
     if previous.len() <= 1 {
-        return kluge_check::VERBS.iter().map(|verb| (*verb).to_string()).collect();
+        return kluge_check::VERBS
+            .iter()
+            .map(|verb| (*verb).to_string())
+            .collect();
+    }
+    if previous.len() >= 2 {
+        let before = &previous[previous.len() - 2];
+        if matches!(match_phrase(before), Match::One("on"))
+            && !matches!(match_phrase(last), Match::One("on"))
+        {
+            return gpus.to_vec();
+        }
     }
     match match_verb(last) {
         Match::One("run") => files
@@ -123,20 +135,34 @@ pub fn complete(
             })
             .cloned()
             .collect(),
-        Match::One("logs") | Match::One("cancel") => runs.to_vec(),
+        Match::One("logs")
+        | Match::One("cancel")
+        | Match::One("attach")
+        | Match::One("explain") => runs.to_vec(),
         _ => match match_phrase(last) {
-            Match::One("on") => gpus.to_vec(),
+            Match::One("on") => {
+                let mut offered = counts.to_vec();
+                offered.extend(gpus.iter().cloned());
+                offered
+            }
+            Match::One("across") => counts.to_vec(),
             Match::One("for") => ["30m", "6h", "6 hours"]
                 .into_iter()
                 .map(str::to_string)
                 .collect(),
+            Match::One("name") => runs.to_vec(),
             _ => Vec::new(),
         },
     }
 }
 
 pub fn completion_script(shell: &str) -> String {
-    format!("# kluge completion for {shell}\nkluge complete\n")
+    let words = match shell {
+        "zsh" => "kluge complete ${words}",
+        "fish" => "kluge complete (commandline -opc)",
+        _ => "kluge complete \"${COMP_WORDS[@]}\"",
+    };
+    format!("# kluge completion for {shell}\n{words}\n")
 }
 
 pub trait CheckClient {
@@ -202,6 +228,10 @@ pub fn install_completion(home: &std::path::Path) -> std::io::Result<()> {
 pub fn main_with(args: &[String], api: Option<&str>) -> (i32, String) {
     if args.get(1).map(String::as_str) == Some("menu") {
         return menu_command(args);
+    }
+    if args.get(1).map(String::as_str) == Some("complete") {
+        let offered = complete(&args[1..], &[], &[], &[], &[]);
+        return (0, offered.join("\n"));
     }
     if args.get(1).map(String::as_str) == Some("completion")
         && args.get(2).map(String::as_str) == Some("install")
