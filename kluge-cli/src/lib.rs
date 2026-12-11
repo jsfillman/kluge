@@ -306,7 +306,9 @@ fn submit_api(args: &[String], base: &str) -> (i32, String) {
     {
         return (1, local.iter().map(kluge_check::render).collect());
     }
-    let spec = match parse_invocation(args) {
+    let owned: Vec<(String, String)> = std::env::vars().collect();
+    let pairs: Vec<(&str, &str)> = owned.iter().map(|(key, value)| (key.as_str(), value.as_str())).collect();
+    let spec = match submit_spec(args, &pairs) {
         Ok(spec) => spec,
         Err(err) => return (1, err),
     };
@@ -712,6 +714,17 @@ fn local_diagnostics(args: &[String]) -> Vec<kluge_check::Diagnostic> {
         text.push('\n');
     }
     kluge_check::check_local_layers("", &text, "")
+}
+
+pub fn submit_body(args: &[String], env: &[(&str, &str)]) -> Result<String, String> {
+    let spec = submit_spec(args, env)?;
+    serde_json::to_string(&spec).map_err(|err| err.to_string())
+}
+
+pub fn submit_spec(args: &[String], env: &[(&str, &str)]) -> Result<Spec, String> {
+    let mut spec = parse_invocation(args)?;
+    kluge_check::fill_export(&mut spec, env);
+    Ok(spec)
 }
 
 pub fn parse_invocation(args: &[String]) -> Result<Spec, String> {
