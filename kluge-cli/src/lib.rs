@@ -82,6 +82,8 @@ pub fn screen_from(rows: Vec<String>, explain: &str, into: &str, files: &[String
 
 pub struct WatchModel {
     pub rows: Vec<String>,
+    records: Vec<StatusRow>,
+    explain: String,
     pub detached: bool,
     pub cancelled: bool,
 }
@@ -90,6 +92,28 @@ impl WatchModel {
     pub fn new(rows: Vec<String>) -> Self {
         Self {
             rows,
+            records: Vec::new(),
+            explain: String::new(),
+            detached: false,
+            cancelled: false,
+        }
+    }
+    pub fn from_columns(rows: &[(&str, &str, u64, u64)], explain: &str) -> Self {
+        let records = rows
+            .iter()
+            .map(|(name, state, gpus, age)| StatusRow {
+                name: (*name).to_string(),
+                state: (*state).to_string(),
+                gpus: *gpus,
+                age: *age,
+                explain: explain.to_string(),
+            })
+            .collect::<Vec<_>>();
+        let names = records.iter().map(|row| row.name.clone()).collect();
+        Self {
+            rows: names,
+            records,
+            explain: explain.to_string(),
             detached: false,
             cancelled: false,
         }
@@ -98,7 +122,15 @@ impl WatchModel {
         self.detached = true;
     }
     pub fn render(&self) -> String {
-        self.rows.join("\n")
+        if self.records.is_empty() {
+            return self.rows.join("\n");
+        }
+        let mut out = status_table(&self.records);
+        if !self.explain.is_empty() {
+            out.push('\n');
+            out.push_str(&self.explain);
+        }
+        out
     }
 }
 
