@@ -111,6 +111,41 @@ pub struct FsView {
     pub links: Vec<(String, String)>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Placement {
+    Cache,
+    Object,
+    Omitted,
+}
+
+pub fn classify(spec: &Spec, files: &[(&str, u64)], spill: Option<u64>) -> Vec<(String, Placement)> {
+    let spill = spill.unwrap_or(1024 * 1024 * 1024);
+    files
+        .iter()
+        .map(|(path, size)| {
+            let place = if spec
+                .into
+                .as_deref()
+                .is_some_and(|into| path_under(path, into))
+            {
+                Placement::Object
+            } else if *size > spill {
+                Placement::Object
+            } else if spec.dir.as_deref().is_some_and(|dir| path_under(path, dir)) {
+                Placement::Cache
+            } else {
+                Placement::Omitted
+            };
+            ((*path).to_string(), place)
+        })
+        .collect()
+}
+
+fn path_under(path: &str, root: &str) -> bool {
+    let root = root.trim_end_matches('/');
+    path == root || path.starts_with(&format!("{root}/"))
+}
+
 pub fn inspect_root(
     root: &std::path::Path,
     dir: &std::path::Path,
