@@ -74,7 +74,7 @@ The current ticket is the first row that is `open`, whose dependencies are all `
 | [E19-T1](E19-T1.md) | done | E10-T1 | Classify a path |
 | [E19-T2](E19-T2.md) | done | E19-T1 | Chunk cache |
 | [E19-T3](E19-T3.md) | done | E19-T1 | Object store |
-| [E19-T4](E19-T4.md) | open | E19-T2, E19-T3 | Publish the hybrid manifest |
+| [E19-T4](E19-T4.md) | done | E19-T2, E19-T3 | Publish the hybrid manifest |
 | [E19-T5](E19-T5.md) | open | E19-T4, E17-T1 | `outputs` and `fetch` |
 | [E19-T6](E19-T6.md) | open | E19-T2 | The working directory |
 | [E19-T8](E19-T8.md) | open | E19-T4 | Drag and drop |
