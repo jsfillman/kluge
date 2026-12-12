@@ -1,4 +1,4 @@
-use kluge_check::{render_workload, resolve, lex};
+use kluge_check::{lex, render_assigned, render_workload, resolve};
 
 fn spec(extra: &str) -> kluge_check::Spec {
     let text = format!(
@@ -23,6 +23,19 @@ fn job_one_matches_fixture() {
 }
 
 #[test]
+#[test]
+fn assignment_sets_the_queue_and_priority() {
+    let main = render_assigned(&spec(""), "kluge", 10);
+    assert!(main.contains("kueue.x-k8s.io/queue-name: kluge\n"), "{main}");
+    assert!(main.contains("kueue.x-k8s.io/priority: \"10\""), "{main}");
+    let reserve = render_assigned(&spec(""), "kluge-small", 1);
+    assert!(reserve.contains("kueue.x-k8s.io/queue-name: kluge-small"), "{reserve}");
+    assert!(!reserve.contains("kueue.x-k8s.io/queue-name: kluge\n"), "{reserve}");
+    let jobset = render_assigned(&spec("across 4\n"), "kluge-small", 1);
+    assert!(jobset.contains("kueue.x-k8s.io/queue-name: kluge-small"), "{jobset}");
+    assert!(jobset.contains("kueue.x-k8s.io/priority: \"1\""), "{jobset}");
+}
+
 fn jobset_four_matches_fixture() {
     let expected = include_str!("fixtures/jobset-four.yaml");
     let rendered = render_workload(&spec("across 4\n"));

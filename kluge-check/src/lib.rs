@@ -656,16 +656,20 @@ fn unschedulable(pods: &serde_json::Value) -> bool {
 }
 
 pub fn render_workload(spec: &Spec) -> String {
+    render_assigned(spec, "kluge", 0)
+}
+
+pub fn render_assigned(spec: &Spec, queue: &str, priority: i64) -> String {
     let name = spec.name.as_deref().unwrap_or("kluge");
     let deadline = spec.duration.map(|d| d.as_secs()).unwrap_or(0);
     let pod = pod_template(spec, if spec.across <= 1 { 6 } else { 12 });
     let job = if spec.across <= 1 {
         format!(
-            "apiVersion: batch/v1\nkind: Job\nmetadata:\n  name: {name}\n  labels:\n    kueue.x-k8s.io/queue-name: kluge\nspec:\n  suspend: true\n  activeDeadlineSeconds: {deadline}\n  template:\n    spec:\n{pod}"
+            "apiVersion: batch/v1\nkind: Job\nmetadata:\n  name: {name}\n  labels:\n    kueue.x-k8s.io/queue-name: {queue}\n    kueue.x-k8s.io/priority: \"{priority}\"\nspec:\n  suspend: true\n  activeDeadlineSeconds: {deadline}\n  template:\n    spec:\n{pod}"
         )
     } else {
         format!(
-            "apiVersion: jobset.x-k8s.io/v1alpha2\nkind: JobSet\nmetadata:\n  name: {name}\n  labels:\n    kueue.x-k8s.io/queue-name: kluge\nspec:\n  replicatedJobs:\n  - name: workers\n    replicas: {}\n    template:\n      spec:\n        suspend: true\n        parallelism: 1\n        completions: 1\n        activeDeadlineSeconds: {deadline}\n        template:\n          spec:\n{pod}",
+            "apiVersion: jobset.x-k8s.io/v1alpha2\nkind: JobSet\nmetadata:\n  name: {name}\n  labels:\n    kueue.x-k8s.io/queue-name: {queue}\n    kueue.x-k8s.io/priority: \"{priority}\"\nspec:\n  replicatedJobs:\n  - name: workers\n    replicas: {}\n    template:\n      spec:\n        suspend: true\n        parallelism: 1\n        completions: 1\n        activeDeadlineSeconds: {deadline}\n        template:\n          spec:\n{pod}",
             spec.across
         )
     };

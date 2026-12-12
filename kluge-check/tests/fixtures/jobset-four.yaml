@@ -4,6 +4,7 @@ metadata:
   name: ablation
   labels:
     kueue.x-k8s.io/queue-name: kluge
+    kueue.x-k8s.io/priority: "0"
 spec:
   replicatedJobs:
   - name: workers
