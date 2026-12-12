@@ -265,6 +265,9 @@ pub fn main_with(args: &[String], api: Option<&str>) -> (i32, String) {
         let offered = complete(&args[1..], &[], &[], &[], &[]);
         return (0, offered.join("\n"));
     }
+    if args.get(1).map(String::as_str) == Some("files") {
+        return files_command(args, api);
+    }
     if args.get(1).map(String::as_str) == Some("outputs") {
         return outputs_command(args, api);
     }
@@ -283,6 +286,110 @@ pub fn main_with(args: &[String], api: Option<&str>) -> (i32, String) {
     match api {
         Some(base) => main_api(args, base),
         None => main_args(args),
+    }
+}
+
+pub struct SyncReport {
+    pub downloaded: usize,
+    pub uploaded: usize,
+}
+
+pub fn materialize(
+    dir: &std::path::Path,
+    local: &std::path::Path,
+    base: &str,
+) -> Result<SyncReport, String> {
+    std::fs::create_dir_all(dir).map_err(|err| err.to_string())?;
+    std::fs::create_dir_all(local).map_err(|err| err.to_string())?;
+    let client = kluge_check::CacheClient::new(base);
+    let records = client.list_files("")?;
+    let mut downloaded = 0;
+    for file in &records {
+        let dest = dir.join(&file.path);
+        if dest.is_file() {
+            let current = std::fs::read(&dest).map_err(|err| err.to_string())?;
+            if kluge_check::chunk_digest(&current) != file.digest {
+                continue;
+            }
+        }
+        let cached = local.join(&file.digest);
+        if !cached.is_file() {
+            let bytes = client.get_chunk(&file.digest)?;
+            std::fs::write(&cached, &bytes).map_err(|err| err.to_string())?;
+            downloaded += 1;
+        }
+        if !dest.is_file() {
+            if let Some(parent) = dest.parent() {
+                if !parent.as_os_str().is_empty() {
+                    std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
+                }
+            }
+            let bytes = std::fs::read(&cached).map_err(|err| err.to_string())?;
+            std::fs::write(&dest, bytes).map_err(|err| err.to_string())?;
+        }
+    }
+    let mut found = Vec::new();
+    walk_files(dir, &mut found)?;
+    let mut uploaded = 0;
+    for path in found {
+        let rel = path
+            .strip_prefix(dir)
+            .map_err(|err| err.to_string())?
+            .to_string_lossy()
+            .replace('\\', "/");
+        let bytes = std::fs::read(&path).map_err(|err| err.to_string())?;
+        let digest = kluge_check::chunk_digest(&bytes);
+        if records
+            .iter()
+            .any(|file| file.path == rel && file.digest == digest)
+        {
+            continue;
+        }
+        client.put_chunk(&digest, &bytes)?;
+        let mode = records
+            .iter()
+            .find(|file| file.path == rel)
+            .map(|file| file.mode.as_str())
+            .unwrap_or("644");
+        client.put_file(&rel, &digest, bytes.len() as u64, mode)?;
+        uploaded += 1;
+    }
+    Ok(SyncReport {
+        downloaded,
+        uploaded,
+    })
+}
+
+fn walk_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) -> Result<(), String> {
+    if !dir.exists() {
+        return Ok(());
+    }
+    for entry in std::fs::read_dir(dir).map_err(|err| err.to_string())? {
+        let entry = entry.map_err(|err| err.to_string())?;
+        if entry.file_name() == ".kluge" {
+            continue;
+        }
+        let path = entry.path();
+        if path.is_dir() {
+            walk_files(&path, out)?;
+        } else {
+            out.push(path);
+        }
+    }
+    Ok(())
+}
+
+fn files_command(args: &[String], api: Option<&str>) -> (i32, String) {
+    let Some(base) = api else {
+        return (1, "files needs a cluster".to_string());
+    };
+    let Some(dir) = args.get(2) else {
+        return (1, "files needs a directory".to_string());
+    };
+    let dir = std::path::Path::new(dir);
+    match materialize(dir, &dir.join(".kluge").join("chunks"), base) {
+        Ok(_) => (0, dir.display().to_string()),
+        Err(err) => (1, err),
     }
 }
 
