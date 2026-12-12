@@ -1,0 +1,1066 @@
+use kluge_check::{lex, match_phrase, match_verb, read_sbatch, resolve, Match, Phrase, Spec};
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Screen {
+    pub rows: Vec<String>,
+    pub explain: String,
+    pub outputs: Vec<String>,
+}
+
+pub struct Menu {
+    pub screen: Screen,
+    pub selected: Option<usize>,
+}
+
+impl Menu {
+    pub fn from_screen(screen: Screen) -> Self {
+        let selected = if screen.rows.len() == 1 { Some(0) } else { None };
+        Self { screen, selected }
+    }
+
+    pub fn choose(&mut self, index: usize) -> bool {
+        if index < self.screen.rows.len() {
+            self.selected = Some(index);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn render(&self) -> String {
+        let mut lines = vec![format!("kluge {}", self.screen.rows.len())];
+        for (index, row) in self.screen.rows.iter().enumerate() {
+            let mark = if self.selected == Some(index) { "* " } else { "  " };
+            lines.push(format!("{mark}{row}"));
+            if self.selected == Some(index) {
+                if !self.screen.explain.is_empty() {
+                    lines.push(format!("  {}", self.screen.explain));
+                }
+                for output in &self.screen.outputs {
+                    lines.push(format!("  {output}"));
+                }
+            }
+        }
+        lines.join("\n")
+    }
+}
+
+pub fn menu_from_json(text: &str) -> Result<Menu, String> {
+    let value: serde_json::Value = serde_json::from_str(text).map_err(|err| err.to_string())?;
+    let rows = value["rows"]
+        .as_array()
+        .ok_or_else(|| "rows is missing".to_string())?
+        .iter()
+        .filter_map(|item| item.as_str().map(str::to_string))
+        .collect();
+    let files = value["files"]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.as_str().map(str::to_string))
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let screen = screen_from(
+        rows,
+        value["explain"].as_str().unwrap_or(""),
+        value["into"].as_str().unwrap_or(""),
+        &files,
+    );
+    Ok(Menu::from_screen(screen))
+}
+
+pub fn screen_from(rows: Vec<String>, explain: &str, into: &str, files: &[String]) -> Screen {
+    let (outputs, _) = kluge_check::select_outputs(into, files);
+    Screen {
+        rows,
+        explain: explain.to_string(),
+        outputs,
+    }
+}
+
+pub struct WatchModel {
+    pub rows: Vec<String>,
+    records: Vec<StatusRow>,
+    explain: String,
+    pub detached: bool,
+    pub cancelled: bool,
+}
+
+impl WatchModel {
+    pub fn new(rows: Vec<String>) -> Self {
+        Self {
+            rows,
+            records: Vec::new(),
+            explain: String::new(),
+            detached: false,
+            cancelled: false,
+        }
+    }
+    pub fn from_columns(rows: &[(&str, &str, u64, u64)], explain: &str) -> Self {
+        let records = rows
+            .iter()
+            .map(|(name, state, gpus, age)| StatusRow {
+                name: (*name).to_string(),
+                state: (*state).to_string(),
+                gpus: *gpus,
+                age: *age,
+                explain: explain.to_string(),
+            })
+            .collect::<Vec<_>>();
+        let names = records.iter().map(|row| row.name.clone()).collect();
+        Self {
+            rows: names,
+            records,
+            explain: explain.to_string(),
+            detached: false,
+            cancelled: false,
+        }
+    }
+    pub fn press_q(&mut self) {
+        self.detached = true;
+    }
+    pub fn render(&self) -> String {
+        if self.records.is_empty() {
+            return self.rows.join("\n");
+        }
+        let mut out = status_table(&self.records);
+        if !self.explain.is_empty() {
+            out.push('\n');
+            out.push_str(&self.explain);
+        }
+        out
+    }
+}
+
+pub fn complete(
+    previous: &[String],
+    files: &[String],
+    gpus: &[String],
+    runs: &[String],
+    counts: &[String],
+) -> Vec<String> {
+    let last = previous.last().map(String::as_str).unwrap_or("");
+    if previous.len() <= 1 {
+        return kluge_check::VERBS
+            .iter()
+            .map(|verb| (*verb).to_string())
+            .collect();
+    }
+    if previous.len() >= 2 {
+        let before = &previous[previous.len() - 2];
+        if matches!(match_phrase(before), Match::One("on"))
+            && !matches!(match_phrase(last), Match::One("on"))
+        {
+            return gpus.to_vec();
+        }
+    }
+    match match_verb(last) {
+        Match::One("run") => files
+            .iter()
+            .filter(|file| {
+                file.ends_with(".py")
+                    || file.ends_with(".sh")
+                    || file.ends_with(".kluge")
+                    || file.ends_with(".sbatch")
+            })
+            .cloned()
+            .collect(),
+        Match::One("logs")
+        | Match::One("cancel")
+        | Match::One("attach")
+        | Match::One("explain") => runs.to_vec(),
+        _ => match match_phrase(last) {
+            Match::One("on") => {
+                let mut offered = counts.to_vec();
+                offered.extend(gpus.iter().cloned());
+                offered
+            }
+            Match::One("across") => counts.to_vec(),
+            Match::One("for") => ["30m", "6h", "6 hours"]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+            Match::One("name") => runs.to_vec(),
+            _ => Vec::new(),
+        },
+    }
+}
+
+pub fn completion_script(shell: &str) -> String {
+    let words = match shell {
+        "zsh" => "kluge complete ${words}",
+        "fish" => "kluge complete (commandline -opc)",
+        _ => "kluge complete \"${COMP_WORDS[@]}\"",
+    };
+    format!("# kluge completion for {shell}\n{words}\n")
+}
+
+pub trait CheckClient {
+    fn check(&self, spec: &Spec) -> Result<Vec<kluge_check::Diagnostic>, String>;
+    fn submit(&self, spec: &Spec) -> Result<String, String> {
+        Ok(spec.name.clone().unwrap_or_else(|| "run".to_string()))
+    }
+    fn list(&self) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
+    }
+    fn logs(&self, _name: &str) -> Result<String, String> {
+        Ok(String::new())
+    }
+    fn cancel(&self, _name: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn explain(&self, name: &str) -> Result<kluge_check::Diagnostic, String> {
+        Err(format!("unknown run {name}"))
+    }
+    fn attach(&self, name: &str) -> Result<String, String> {
+        Ok(format!("pod/{name}"))
+    }
+}
+
+pub struct LogFollow {
+    pub stop: bool,
+    pub cancelled: bool,
+}
+
+pub fn on_interrupt(follow: &mut LogFollow) {
+    follow.stop = true;
+}
+
+pub fn follow_log(
+    fetch: &mut dyn FnMut(&mut LogFollow) -> Option<String>,
+    follow: &mut LogFollow,
+) -> String {
+    let mut out = String::new();
+    if let Some(chunk) = fetch(follow) {
+        out.push_str(&chunk);
+    }
+    while !follow.stop {
+        match fetch(follow) {
+            Some(chunk) if !chunk.is_empty() && !follow.stop => out.push_str(&chunk),
+            _ => break,
+        }
+    }
+    out
+}
+
+pub fn install_completion(home: &std::path::Path) -> std::io::Result<()> {
+    let dir = home.join(".kluge");
+    std::fs::create_dir_all(&dir)?;
+    for shell in ["bash", "zsh", "fish"] {
+        std::fs::write(
+            dir.join(format!("completion.{shell}")),
+            completion_script(shell),
+        )?;
+    }
+    Ok(())
+}
+
+pub fn main_with(args: &[String], api: Option<&str>) -> (i32, String) {
+    if args.get(1).map(String::as_str) == Some("menu") {
+        return menu_command(args);
+    }
+    if args.get(1).map(String::as_str) == Some("complete") {
+        let offered = complete(&args[1..], &[], &[], &[], &[]);
+        return (0, offered.join("\n"));
+    }
+    if args.get(1).map(String::as_str) == Some("load") {
+        return load_command(args);
+    }
+    if args.get(1).map(String::as_str) == Some("files") {
+        return files_command(args, api);
+    }
+    if args.get(1).map(String::as_str) == Some("outputs") {
+        return outputs_command(args, api);
+    }
+    if args.get(1).map(String::as_str) == Some("fetch") {
+        return fetch_command(args, api);
+    }
+    if args.get(1).map(String::as_str) == Some("completion")
+        && args.get(2).map(String::as_str) == Some("install")
+    {
+        let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
+        return match install_completion(std::path::Path::new(&home)) {
+            Ok(()) => (0, String::new()),
+            Err(err) => (1, err.to_string()),
+        };
+    }
+    match api {
+        Some(base) => main_api(args, base),
+        None => main_args(args),
+    }
+}
+
+pub struct SyncReport {
+    pub downloaded: usize,
+    pub uploaded: usize,
+}
+
+pub fn materialize(
+    dir: &std::path::Path,
+    local: &std::path::Path,
+    base: &str,
+) -> Result<SyncReport, String> {
+    std::fs::create_dir_all(dir).map_err(|err| err.to_string())?;
+    std::fs::create_dir_all(local).map_err(|err| err.to_string())?;
+    let client = kluge_check::CacheClient::new(base);
+    let records = client.list_files("")?;
+    let mut downloaded = 0;
+    for file in &records {
+        let dest = dir.join(&file.path);
+        if dest.is_file() {
+            let current = std::fs::read(&dest).map_err(|err| err.to_string())?;
+            if kluge_check::chunk_digest(&current) != file.digest {
+                continue;
+            }
+        }
+        let cached = local.join(&file.digest);
+        if !cached.is_file() {
+            let bytes = client.get_chunk(&file.digest)?;
+            std::fs::write(&cached, &bytes).map_err(|err| err.to_string())?;
+            downloaded += 1;
+        }
+        if !dest.is_file() {
+            if let Some(parent) = dest.parent() {
+                if !parent.as_os_str().is_empty() {
+                    std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
+                }
+            }
+            let bytes = std::fs::read(&cached).map_err(|err| err.to_string())?;
+            std::fs::write(&dest, bytes).map_err(|err| err.to_string())?;
+        }
+    }
+    let mut found = Vec::new();
+    walk_files(dir, &mut found)?;
+    let mut uploaded = 0;
+    for path in found {
+        let rel = path
+            .strip_prefix(dir)
+            .map_err(|err| err.to_string())?
+            .to_string_lossy()
+            .replace('\\', "/");
+        let bytes = std::fs::read(&path).map_err(|err| err.to_string())?;
+        let digest = kluge_check::chunk_digest(&bytes);
+        if records
+            .iter()
+            .any(|file| file.path == rel && file.digest == digest)
+        {
+            continue;
+        }
+        client.put_chunk(&digest, &bytes)?;
+        let mode = records
+            .iter()
+            .find(|file| file.path == rel)
+            .map(|file| file.mode.as_str())
+            .unwrap_or("644");
+        client.put_file(&rel, &digest, bytes.len() as u64, mode)?;
+        uploaded += 1;
+    }
+    Ok(SyncReport {
+        downloaded,
+        uploaded,
+    })
+}
+
+fn walk_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) -> Result<(), String> {
+    if !dir.exists() {
+        return Ok(());
+    }
+    for entry in std::fs::read_dir(dir).map_err(|err| err.to_string())? {
+        let entry = entry.map_err(|err| err.to_string())?;
+        if entry.file_name() == ".kluge" {
+            continue;
+        }
+        let path = entry.path();
+        if path.is_dir() {
+            walk_files(&path, out)?;
+        } else {
+            out.push(path);
+        }
+    }
+    Ok(())
+}
+
+fn load_command(args: &[String]) -> (i32, String) {
+    let Some(flag) = args.iter().position(|arg| arg == "--snapshot") else {
+        return (1, "load needs a snapshot".to_string());
+    };
+    let Some(path) = args.get(flag + 1) else {
+        return (1, "load needs a snapshot".to_string());
+    };
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(err) => return (1, err.to_string()),
+    };
+    let snapshot: kluge_check::LoadSnapshot = match serde_json::from_str(&text) {
+        Ok(snapshot) => snapshot,
+        Err(err) => return (1, err.to_string()),
+    };
+    (0, kluge_check::format_load(&kluge_check::load_report(&snapshot)))
+}
+
+fn files_command(args: &[String], api: Option<&str>) -> (i32, String) {
+    let Some(base) = api else {
+        return (1, "files needs a cluster".to_string());
+    };
+    let Some(dir) = args.get(2) else {
+        return (1, "files needs a directory".to_string());
+    };
+    let dir = std::path::Path::new(dir);
+    match materialize(dir, &dir.join(".kluge").join("chunks"), base) {
+        Ok(_) => (0, dir.display().to_string()),
+        Err(err) => (1, err),
+    }
+}
+
+fn outputs_command(args: &[String], api: Option<&str>) -> (i32, String) {
+    let Some(base) = api else {
+        return (1, "outputs needs a cluster".to_string());
+    };
+    let Some(name) = args.get(2) else {
+        return (1, "outputs needs a run".to_string());
+    };
+    match api_text(base, "GET", &format!("/runs/{name}/outputs"), "") {
+        (0, body) => {
+            let entries: Vec<serde_json::Value> = serde_json::from_str(&body).unwrap_or_default();
+            let lines: Vec<String> = entries
+                .iter()
+                .map(|entry| {
+                    format!(
+                        "{} {} {}",
+                        entry["path"].as_str().unwrap_or(""),
+                        entry["size"].as_u64().unwrap_or(0),
+                        entry["digest"].as_str().unwrap_or("")
+                    )
+                })
+                .collect();
+            (0, lines.join("\n"))
+        }
+        other => other,
+    }
+}
+
+fn fetch_command(args: &[String], api: Option<&str>) -> (i32, String) {
+    let Some(base) = api else {
+        return (1, "fetch needs a cluster".to_string());
+    };
+    let Some(_name) = args.get(2) else {
+        return (1, "fetch needs a run".to_string());
+    };
+    let Some(path) = args.get(3) else {
+        return (1, "fetch needs a path".to_string());
+    };
+    match api_text(base, "GET", &format!("/objects/{path}"), "") {
+        (0, body) => {
+            if let Some(parent) = std::path::Path::new(path).parent() {
+                if !parent.as_os_str().is_empty() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+            }
+            if let Err(err) = std::fs::write(path, body.as_bytes()) {
+                return (1, err.to_string());
+            }
+            (0, path.clone())
+        }
+        other => other,
+    }
+}
+
+fn menu_command(args: &[String]) -> (i32, String) {
+    let screen = args.iter().position(|arg| arg == "--screen");
+    let Some(index) = screen else {
+        return (
+            0,
+            Menu::from_screen(Screen {
+                rows: Vec::new(),
+                explain: String::new(),
+                outputs: Vec::new(),
+            })
+            .render(),
+        );
+    };
+    let Some(path) = args.get(index + 1) else {
+        return (1, "menu needs a screen file".to_string());
+    };
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(err) => return (1, err.to_string()),
+    };
+    match menu_from_json(&text) {
+        Ok(menu) => (0, menu.render()),
+        Err(err) => (1, err),
+    }
+}
+
+fn main_api(args: &[String], base: &str) -> (i32, String) {
+    let verb = args.get(1).map(String::as_str).unwrap_or("");
+    match match_verb(verb) {
+        Match::One("run") => submit_api(args, base),
+        Match::One("status") => match api_text(base, "GET", "/runs", "") {
+            (0, body) => status_from_body(&body, args.get(2).map(String::as_str)),
+            other => other,
+        },
+        Match::One("logs") => {
+            let Some(name) = args.get(2) else {
+                return (1, "logs needs a run".to_string());
+            };
+            api_text(base, "GET", &format!("/runs/{name}/logs"), "")
+        }
+        Match::One("cancel") => {
+            let Some(name) = args.get(2) else {
+                return (1, "cancel needs a run".to_string());
+            };
+            api_text(base, "DELETE", &format!("/runs/{name}"), "")
+        }
+        Match::One("explain") => {
+            let Some(name) = args.get(2) else {
+                return (1, "explain needs a run".to_string());
+            };
+            match api_text(base, "GET", &format!("/runs/{name}/explain"), "") {
+                (0, body) => match serde_json::from_str::<kluge_check::Diagnostic>(&body) {
+                    Ok(diagnostic) => {
+                        let code = if diagnostic.severity == kluge_check::Severity::Error {
+                            1
+                        } else {
+                            0
+                        };
+                        (code, kluge_check::render(&diagnostic))
+                    }
+                    Err(_) => (0, body),
+                },
+                other => other,
+            }
+        }
+        Match::One("debug") => match debug_sentence(args) {
+            Ok((sentence, _)) => (0, sentence),
+            Err(err) => (1, err),
+        },
+        Match::One("attach") => {
+            let Some(name) = args.get(2) else {
+                return (1, "attach needs a run".to_string());
+            };
+            api_text(base, "GET", &format!("/runs/{name}/attach"), "")
+        }
+        _ => main_args(args),
+    }
+}
+
+fn submit_api(args: &[String], base: &str) -> (i32, String) {
+    let local = local_diagnostics(args);
+    if local
+        .iter()
+        .any(|item| item.severity == kluge_check::Severity::Error)
+    {
+        return (1, local.iter().map(kluge_check::render).collect());
+    }
+    let owned: Vec<(String, String)> = std::env::vars().collect();
+    let pairs: Vec<(&str, &str)> = owned.iter().map(|(key, value)| (key.as_str(), value.as_str())).collect();
+    let spec = match submit_spec(args, &pairs) {
+        Ok(spec) => spec,
+        Err(err) => return (1, err),
+    };
+    let body = serde_json::to_string(&spec).unwrap_or_else(|_| "{}".to_string());
+    match api_call(base, "POST", "/runs", &body) {
+        Ok((200, response)) => {
+            let mut out = kluge_check::render_sentence(&spec);
+            let mut run_name = None;
+            if let Ok(value) = serde_json::from_str::<serde_json::Value>(&response) {
+                if let Some(name) = value.get("name").and_then(|item| item.as_str()) {
+                    out.push_str(name);
+                    out.push('\n');
+                    run_name = Some(name.to_string());
+                }
+            }
+            if let Some(run_name) = run_name {
+                let path = format!("/runs/{run_name}/logs");
+                let host = base.to_string();
+                let mut follow = LogFollow {
+                    stop: false,
+                    cancelled: false,
+                };
+                let logged = follow_log(
+                    &mut |_| match api_text(&host, "GET", &path, "") {
+                        (0, chunk) if !chunk.is_empty() => Some(chunk),
+                        _ => None,
+                    },
+                    &mut follow,
+                );
+                let _ = follow.cancelled;
+                out.push_str(&logged);
+            }
+            (0, out)
+        }
+        Ok((_status, response)) => (1, response),
+        Err(err) => (1, err),
+    }
+}
+
+fn api_text(base: &str, method: &str, path: &str, body: &str) -> (i32, String) {
+    match api_call(base, method, path, body) {
+        Ok((200, response)) => (0, response),
+        Ok((status, response)) => (1, format!("{status} {response}")),
+        Err(err) => (1, err),
+    }
+}
+
+fn api_call(base: &str, method: &str, path: &str, body: &str) -> Result<(u16, String), String> {
+    use std::io::{Read, Write};
+    let host = base.trim_start_matches("http://");
+    let mut stream = std::net::TcpStream::connect(host).map_err(|err| err.to_string())?;
+    let request = format!(
+        "{method} {path} HTTP/1.1\r\nHost: {host}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    stream
+        .write_all(request.as_bytes())
+        .map_err(|err| err.to_string())?;
+    let mut buf = String::new();
+    stream
+        .read_to_string(&mut buf)
+        .map_err(|err| err.to_string())?;
+    let (head, response) = buf.split_once("\r\n\r\n").unwrap_or(("", &buf));
+    let status = head
+        .split_whitespace()
+        .nth(1)
+        .unwrap_or("0")
+        .parse()
+        .unwrap_or(0);
+    Ok((status, response.to_string()))
+}
+
+pub fn main_args(args: &[String]) -> (i32, String) {
+    let verb = args.get(1).map(String::as_str).unwrap_or("");
+    match match_verb(verb) {
+        Match::None => (1, unmatched_verb(verb)),
+        Match::Ambiguous(names) => (1, names.join(", ")),
+        Match::One("run") => {
+            let local = local_diagnostics(args);
+            if local
+                .iter()
+                .any(|item| item.severity == kluge_check::Severity::Error)
+            {
+                return (1, local.iter().map(kluge_check::render).collect());
+            }
+            match parse_invocation(args) {
+                Ok(spec) => (0, kluge_check::render_sentence(&spec)),
+                Err(err) => (1, err),
+            }
+        }
+        Match::One(other) => (1, format!("{other} needs a cluster")),
+    }
+}
+
+pub fn execute(args: &[String], client: &dyn CheckClient) -> (i32, String) {
+    if let Some((code, out)) = dispatch_read(args, client) {
+        return (code, out);
+    }
+    let mut dry_run = false;
+    let mut json = false;
+    let mut strict = false;
+    let mut fix = false;
+    let mut positional = Vec::new();
+    for (index, arg) in args.iter().enumerate() {
+        if index == 0 {
+            positional.push(arg.clone());
+            continue;
+        }
+        match arg.as_str() {
+            "--dry-run" => dry_run = true,
+            "--json" => json = true,
+            "--strict" => strict = true,
+            "--fix" => fix = true,
+            "--yes" => {}
+            _ => positional.push(arg.clone()),
+        }
+    }
+    if fix {
+        if let Some(path) = positional
+            .iter()
+            .find(|arg| arg.ends_with(".kluge") || arg.ends_with(".sbatch"))
+        {
+            let pool = vec![kluge_check::PoolMachine {
+                kind: "h100".to_string(),
+                gpus: 8,
+                count: 8,
+            }];
+            let outcome = kluge_check::apply_auto(std::path::Path::new(path), &pool);
+            let code = if outcome
+                .diagnostics
+                .iter()
+                .any(|item| item.severity == kluge_check::Severity::Error)
+            {
+                1
+            } else {
+                0
+            };
+            return (code, render_list(&outcome.diagnostics, json));
+        }
+    }
+    let local = local_diagnostics(&positional);
+    if local
+        .iter()
+        .any(|item| item.severity == kluge_check::Severity::Error)
+    {
+        return (1, render_list(&local, json));
+    }
+    let spec = match parse_invocation(&positional) {
+        Ok(spec) => spec,
+        Err(err) => return (1, err),
+    };
+    let remote = match client.check(&spec) {
+        Ok(diagnostics) => diagnostics,
+        Err(err) => return (1, err),
+    };
+    let failed = remote
+        .iter()
+        .any(|item| item.severity == kluge_check::Severity::Error)
+        || (strict
+            && remote
+                .iter()
+                .any(|item| item.severity == kluge_check::Severity::Warning));
+    if failed {
+        return (1, render_list(&remote, json));
+    }
+    let mut out = render_list(&remote, json);
+    if !json {
+        out.push_str(&kluge_check::render_sentence(&spec));
+    }
+    if !dry_run {
+        match client.submit(&spec) {
+            Ok(name) => {
+                if !json {
+                    out.push_str(&name);
+                    out.push('\n');
+                }
+            }
+            Err(err) => return (1, err),
+        }
+    }
+    (0, out)
+}
+
+fn dispatch_read(args: &[String], client: &dyn CheckClient) -> Option<(i32, String)> {
+    let verb = args.get(1).map(String::as_str).unwrap_or("");
+    match match_verb(verb) {
+        Match::One("status") => Some(show_status(args.get(2).map(String::as_str), client)),
+        Match::One("logs") => Some(show_logs(args.get(2).map(String::as_str), client)),
+        Match::One("cancel") => Some(cancel_run(args.get(2).map(String::as_str), client)),
+        Match::One("explain") => Some(explain_run(args.get(2).map(String::as_str), client)),
+        Match::One("debug") => Some(debug_run(args, client)),
+        Match::One("attach") => Some(attach_run(args.get(2).map(String::as_str), client)),
+        _ => None,
+    }
+}
+
+#[derive(Clone)]
+struct StatusRow {
+    name: String,
+    state: String,
+    gpus: u64,
+    age: u64,
+    explain: String,
+}
+
+fn show_status(name: Option<&str>, client: &dyn CheckClient) -> (i32, String) {
+    let rows = client
+        .list()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|item| StatusRow {
+            name: item,
+            state: "pending".to_string(),
+            gpus: 0,
+            age: 0,
+            explain: String::new(),
+        })
+        .collect::<Vec<_>>();
+    render_status(&rows, name, Some(client))
+}
+
+fn status_from_body(body: &str, name: Option<&str>) -> (i32, String) {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(body) else {
+        return (0, body.to_string());
+    };
+    let rows = value
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .map(|item| StatusRow {
+                    name: item["name"].as_str().unwrap_or("").to_string(),
+                    state: item["state"].as_str().unwrap_or("pending").to_string(),
+                    gpus: item["gpus"].as_u64().unwrap_or(0),
+                    age: item["age"].as_u64().unwrap_or(0),
+                    explain: item["explain"].as_str().unwrap_or("").to_string(),
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    render_status(&rows, name, None)
+}
+
+fn render_status(
+    rows: &[StatusRow],
+    name: Option<&str>,
+    client: Option<&dyn CheckClient>,
+) -> (i32, String) {
+    let Some(name) = name else {
+        return (0, status_table(rows));
+    };
+    let hits: Vec<_> = rows
+        .iter()
+        .filter(|row| row.name.starts_with(name))
+        .cloned()
+        .collect();
+    match hits.len() {
+        1 => {
+            let mut row = hits[0].clone();
+            if row.explain.is_empty() {
+                if let Some(client) = client {
+                    if let Ok(diagnostic) = client.explain(&row.name) {
+                        row.explain = diagnostic.message;
+                    }
+                }
+            }
+            let mut out = status_table(std::slice::from_ref(&row));
+            if !row.explain.is_empty() {
+                out.push('\n');
+                out.push_str(&row.explain);
+            }
+            (0, out)
+        }
+        0 => (1, format!("unknown run {name}")),
+        _ => (
+            1,
+            format!(
+                "parse.ambiguous {}",
+                hits.iter()
+                    .map(|row| row.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            ),
+        ),
+    }
+}
+
+fn status_table(rows: &[StatusRow]) -> String {
+    let mut lines = vec!["NAME STATE GPUS AGE".to_string()];
+    for row in rows {
+        lines.push(format!(
+            "{} {} {} {}",
+            row.name, row.state, row.gpus, row.age
+        ));
+    }
+    lines.join("\n")
+}
+
+fn show_logs(name: Option<&str>, client: &dyn CheckClient) -> (i32, String) {
+    let Some(name) = name else {
+        return (1, "logs needs a run".to_string());
+    };
+    match client.logs(name) {
+        Ok(body) => (0, body),
+        Err(err) => (1, err),
+    }
+}
+
+fn cancel_run(name: Option<&str>, client: &dyn CheckClient) -> (i32, String) {
+    let Some(name) = name else {
+        return (1, "cancel needs a run".to_string());
+    };
+    match client.cancel(name) {
+        Ok(()) => (0, name.to_string()),
+        Err(err) => (1, err),
+    }
+}
+
+fn debug_sentence(args: &[String]) -> Result<(String, Spec), String> {
+    let mut positional = vec![args[0].clone(), "run".to_string()];
+    positional.extend(args.iter().skip(2).cloned());
+    let spec = parse_invocation(&positional)?;
+    let kind = spec
+        .on
+        .as_ref()
+        .map(|shape| shape.kind.clone())
+        .unwrap_or_else(|| "h100".to_string());
+    let mut rewritten = spec;
+    rewritten.on = Some(kluge_check::GpuShape { count: 1, kind });
+    rewritten.across = 1;
+    let sentence = kluge_check::render_sentence(&rewritten);
+    Ok((sentence, rewritten))
+}
+
+fn debug_run(args: &[String], client: &dyn CheckClient) -> (i32, String) {
+    let (sentence, rewritten) = match debug_sentence(args) {
+        Ok(pair) => pair,
+        Err(err) => return (1, err),
+    };
+    match client.submit(&rewritten) {
+        Ok(_) => (0, sentence),
+        Err(err) => (1, err),
+    }
+}
+
+fn attach_run(name: Option<&str>, client: &dyn CheckClient) -> (i32, String) {
+    let Some(name) = name else {
+        return (1, "attach needs a run".to_string());
+    };
+    match client.attach(name) {
+        Ok(target) => (0, target),
+        Err(err) => (1, err),
+    }
+}
+
+fn explain_run(name: Option<&str>, client: &dyn CheckClient) -> (i32, String) {
+    let Some(name) = name else {
+        return (1, "explain needs a run".to_string());
+    };
+    match client.explain(name) {
+        Ok(diagnostic) => {
+            let code = if diagnostic.severity == kluge_check::Severity::Error {
+                1
+            } else {
+                0
+            };
+            (code, kluge_check::render(&diagnostic))
+        }
+        Err(err) => (1, err),
+    }
+}
+
+fn render_list(diagnostics: &[kluge_check::Diagnostic], json: bool) -> String {
+    if json {
+        serde_json::to_string(diagnostics).unwrap_or_default()
+    } else {
+        diagnostics.iter().map(kluge_check::render).collect()
+    }
+}
+
+fn local_diagnostics(args: &[String]) -> Vec<kluge_check::Diagnostic> {
+    if !matches!(args.get(1).map(String::as_str).map(match_verb), Some(Match::One("run"))) {
+        return Vec::new();
+    }
+    let rest = &args[2..];
+    let Some(head) = rest.first() else {
+        return kluge_check::check_local_layers("", "", "");
+    };
+    if head.ends_with(".sbatch") {
+        let text = std::fs::read_to_string(head).unwrap_or_default();
+        return kluge_check::check_local_sbatch(&text);
+    }
+    if head.ends_with(".kluge") {
+        let text = std::fs::read_to_string(head).unwrap_or_default();
+        return kluge_check::check_local_layers("", &text, "");
+    }
+    let mut text = format!("run {head}\n");
+    let mut index = 1;
+    while index < rest.len() {
+        text.push_str(&rest[index]);
+        text.push(' ');
+        index += 1;
+        while index < rest.len() && !is_phrase(&rest[index]) {
+            text.push_str(&rest[index]);
+            text.push(' ');
+            index += 1;
+        }
+        text.push('\n');
+    }
+    kluge_check::check_local_layers("", &text, "")
+}
+
+pub fn submit_body(args: &[String], env: &[(&str, &str)]) -> Result<String, String> {
+    let spec = submit_spec(args, env)?;
+    serde_json::to_string(&spec).map_err(|err| err.to_string())
+}
+
+pub fn submit_spec(args: &[String], env: &[(&str, &str)]) -> Result<Spec, String> {
+    let mut spec = parse_invocation(args)?;
+    kluge_check::fill_export(&mut spec, env);
+    Ok(spec)
+}
+
+pub fn parse_invocation(args: &[String]) -> Result<Spec, String> {
+    let verb = args.get(1).map(String::as_str).unwrap_or("");
+    match match_verb(verb) {
+        Match::One("run") => parse_run(&args[2..]),
+        Match::One(_) => Err(format!("verb {verb} is not run")),
+        Match::Ambiguous(names) => Err(names.join(", ")),
+        Match::None => Err(unmatched_verb(verb)),
+    }
+}
+
+fn unmatched_verb(token: &str) -> String {
+    let mut names = Vec::new();
+    if token.len() >= 2 {
+        let prefix = &token[..2];
+        names.extend(kluge_check::VERBS.iter().copied().filter(|name| name.starts_with(prefix)));
+    }
+    for synonym in ["stop", "ssh"] {
+        if synonym.starts_with(token) {
+            let canonical = if synonym == "stop" { "cancel" } else { "attach" };
+            if !names.contains(&canonical) {
+                names.push(canonical);
+            }
+        }
+    }
+    if names.is_empty() {
+        format!("unknown verb {token}")
+    } else {
+        names.join(", ")
+    }
+}
+
+fn parse_run(args: &[String]) -> Result<Spec, String> {
+    let head = args.first().ok_or_else(|| "run is missing".to_string())?;
+    if head.ends_with(".sbatch") {
+        let text = std::fs::read_to_string(head).map_err(|err| err.to_string())?;
+        let mut spec = read_sbatch(&text).map_err(|err| format!("{}: {}", err.line, err.text))?;
+        if spec.dir.is_none() {
+            if let Some(parent) = std::path::Path::new(head).parent() {
+                if !parent.as_os_str().is_empty() {
+                    spec.dir = Some(parent.to_string_lossy().to_string());
+                }
+            }
+        }
+        return Ok(spec);
+    }
+    if head.ends_with(".kluge") {
+        let text = std::fs::read_to_string(head).map_err(|err| err.to_string())?;
+        let file = lex(&text).map_err(|err| format!("{err:?}"))?;
+        let cli = phrase_lines(&args[1..])?;
+        return resolve(&[], &file, &cli).map_err(|err| format!("{err:?}"));
+    }
+    let mut lines = vec![format!("run {head}")];
+    lines.extend(phrase_lines(&args[1..])?.into_iter().map(|phrase| format!("{} {}", phrase.name, phrase.value)));
+    let phrases = lex(&lines.join("\n")).map_err(|err| format!("{err:?}"))?;
+    resolve(&[], &[], &phrases).map_err(|err| format!("{err:?}"))
+}
+
+fn phrase_lines(args: &[String]) -> Result<Vec<Phrase>, String> {
+    let mut text = String::new();
+    let mut index = 0;
+    while index < args.len() {
+        let token = &args[index];
+        let name = match match_phrase(token) {
+            Match::One(name) => name,
+            Match::None => return Err(format!("unknown phrase {token}")),
+            Match::Ambiguous(names) => return Err(names.join(", ")),
+        };
+        index += 1;
+        let mut value = Vec::new();
+        while index < args.len() && !is_phrase(&args[index]) {
+            value.push(args[index].as_str());
+            index += 1;
+        }
+        text.push_str(name);
+        text.push(' ');
+        text.push_str(&value.join(" "));
+        text.push('\n');
+    }
+    lex(&text).map_err(|err| format!("{err:?}"))
+}
+
+fn is_phrase(token: &str) -> bool {
+    matches!(match_phrase(token), Match::One(_))
+}
