@@ -8,8 +8,9 @@ pub use gesture::{gesture, gesture_out};
 pub use objects::{serve_objects, ObjectClient, ObjectMeta};
 pub use publish::{publish, ManifestEntry};
 pub use queue::{
-    bounded_priority, place, review, review_with, Assignment, ClaimWork, Decision, Evidence, JobOrder,
-    PoolOffer, QueueConfig, QueuePlan, Window,
+    bounded_priority, format_load, load_report, place, review, review_with, Assignment, ClaimWork,
+    Decision, Evidence, JobOrder, LoadJob, LoadReport, LoadSnapshot, PoolOffer, QueueConfig, QueuePlan,
+    WaitLine, Window,
 };
 
 pub fn crate_name() -> &'static str {

@@ -141,6 +141,164 @@ pub struct QueuePlan {
     pub reserve_gpus: u32,
 }
 
+#[derive(Clone, Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoadJob {
+    pub name: String,
+    pub owner: String,
+    pub on: u32,
+    pub across: u32,
+    pub for_hours: f64,
+    pub elapsed_hours: f64,
+    pub running: bool,
+    pub waited_minutes: u64,
+}
+
+#[derive(Clone, Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoadSnapshot {
+    pub pool_gpus: u32,
+    pub caller: String,
+    pub age_cap_minutes: u64,
+    pub jobs: Vec<LoadJob>,
+}
+
+pub struct WaitLine {
+    pub name: String,
+    pub start_hours: f64,
+    pub completion_hours: f64,
+}
+
+pub struct LoadReport {
+    pub busy: u32,
+    pub free: u32,
+    pub held: u32,
+    pub mine_running: u32,
+    pub mine_waiting_gpu_hours: f64,
+    pub waits: Vec<WaitLine>,
+}
+
+pub fn load_report(snapshot: &LoadSnapshot) -> LoadReport {
+    let orders: Vec<JobOrder> = snapshot
+        .jobs
+        .iter()
+        .map(|job| JobOrder {
+            name: job.name.clone(),
+            on: job.on,
+            across: job.across,
+            for_hours: job.for_hours,
+            waited_minutes: job.waited_minutes,
+            running: job.running,
+            priority: if job.running { 1000 } else { 0 },
+        })
+        .collect();
+    let plan = place(
+        &orders,
+        &PoolOffer {
+            gpus: snapshot.pool_gpus,
+        },
+        &QueueConfig {
+            small_gpu_hours: None,
+            reserve_fraction: None,
+            age_cap_minutes: snapshot.age_cap_minutes,
+        },
+    );
+    let gpus = |job: &LoadJob| job.on.saturating_mul(job.across);
+    let busy = snapshot
+        .jobs
+        .iter()
+        .filter(|job| job.running)
+        .map(gpus)
+        .sum();
+    let held = snapshot
+        .jobs
+        .iter()
+        .zip(&plan.jobs)
+        .filter(|(_, assignment)| assignment.held)
+        .map(|(job, _)| gpus(job))
+        .sum();
+    let free = snapshot.pool_gpus.saturating_sub(busy).saturating_sub(held);
+    let mine_running = snapshot
+        .jobs
+        .iter()
+        .filter(|job| job.running && job.owner == snapshot.caller)
+        .map(gpus)
+        .sum();
+    let mine_waiting_gpu_hours = snapshot
+        .jobs
+        .iter()
+        .filter(|job| !job.running && job.owner == snapshot.caller)
+        .map(|job| job.on as f64 * job.across as f64 * job.for_hours)
+        .sum();
+    let mut waits = Vec::new();
+    for (index, job) in snapshot.jobs.iter().enumerate() {
+        if job.owner != snapshot.caller {
+            continue;
+        }
+        if job.running {
+            waits.push(WaitLine {
+                name: job.name.clone(),
+                start_hours: 0.0,
+                completion_hours: (job.for_hours - job.elapsed_hours).max(0.0),
+            });
+            continue;
+        }
+        let queue = plan.jobs[index].queue.as_str();
+        let band = if queue == "kluge-small" {
+            plan.reserve_gpus.max(1)
+        } else {
+            snapshot.pool_gpus.saturating_sub(plan.reserve_gpus).max(1)
+        };
+        let ahead = snapshot
+            .jobs
+            .iter()
+            .take(index)
+            .filter(|earlier| !earlier.running)
+            .filter(|earlier| {
+                plan.jobs
+                    .iter()
+                    .find(|item| item.name == earlier.name)
+                    .is_some_and(|item| item.queue == queue)
+            })
+            .map(|earlier| earlier.on as f64 * earlier.across as f64 * earlier.for_hours)
+            .sum::<f64>();
+        let start = ahead / band as f64;
+        waits.push(WaitLine {
+            name: job.name.clone(),
+            start_hours: start,
+            completion_hours: start + job.for_hours,
+        });
+    }
+    LoadReport {
+        busy,
+        free,
+        held,
+        mine_running,
+        mine_waiting_gpu_hours,
+        waits,
+    }
+}
+
+pub fn format_load(report: &LoadReport) -> String {
+    let mut lines = vec![
+        "cluster".to_string(),
+        format!("busy {}", report.busy),
+        format!("free {}", report.free),
+        format!("held {}", report.held),
+        "mine".to_string(),
+        format!("running {}", report.mine_running),
+        format!("waiting {:.3}", report.mine_waiting_gpu_hours),
+        "waits".to_string(),
+    ];
+    for wait in &report.waits {
+        lines.push(format!(
+            "{} {:.3} {:.3}",
+            wait.name, wait.start_hours, wait.completion_hours
+        ));
+    }
+    lines.join("\n")
+}
+
 pub fn place(waiting: &[JobOrder], pool: &PoolOffer, config: &QueueConfig) -> QueuePlan {
     let small_limit = config.small_gpu_hours.unwrap_or(32.0);
     let fraction = config.reserve_fraction.unwrap_or(0.2);

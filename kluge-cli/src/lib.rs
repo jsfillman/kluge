@@ -265,6 +265,9 @@ pub fn main_with(args: &[String], api: Option<&str>) -> (i32, String) {
         let offered = complete(&args[1..], &[], &[], &[], &[]);
         return (0, offered.join("\n"));
     }
+    if args.get(1).map(String::as_str) == Some("load") {
+        return load_command(args);
+    }
     if args.get(1).map(String::as_str) == Some("files") {
         return files_command(args, api);
     }
@@ -377,6 +380,24 @@ fn walk_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) -> Resul
         }
     }
     Ok(())
+}
+
+fn load_command(args: &[String]) -> (i32, String) {
+    let Some(flag) = args.iter().position(|arg| arg == "--snapshot") else {
+        return (1, "load needs a snapshot".to_string());
+    };
+    let Some(path) = args.get(flag + 1) else {
+        return (1, "load needs a snapshot".to_string());
+    };
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(err) => return (1, err.to_string()),
+    };
+    let snapshot: kluge_check::LoadSnapshot = match serde_json::from_str(&text) {
+        Ok(snapshot) => snapshot,
+        Err(err) => return (1, err.to_string()),
+    };
+    (0, kluge_check::format_load(&kluge_check::load_report(&snapshot)))
 }
 
 fn files_command(args: &[String], api: Option<&str>) -> (i32, String) {
