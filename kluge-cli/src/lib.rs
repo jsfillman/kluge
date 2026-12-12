@@ -265,6 +265,12 @@ pub fn main_with(args: &[String], api: Option<&str>) -> (i32, String) {
         let offered = complete(&args[1..], &[], &[], &[], &[]);
         return (0, offered.join("\n"));
     }
+    if args.get(1).map(String::as_str) == Some("outputs") {
+        return outputs_command(args, api);
+    }
+    if args.get(1).map(String::as_str) == Some("fetch") {
+        return fetch_command(args, api);
+    }
     if args.get(1).map(String::as_str) == Some("completion")
         && args.get(2).map(String::as_str) == Some("install")
     {
@@ -277,6 +283,59 @@ pub fn main_with(args: &[String], api: Option<&str>) -> (i32, String) {
     match api {
         Some(base) => main_api(args, base),
         None => main_args(args),
+    }
+}
+
+fn outputs_command(args: &[String], api: Option<&str>) -> (i32, String) {
+    let Some(base) = api else {
+        return (1, "outputs needs a cluster".to_string());
+    };
+    let Some(name) = args.get(2) else {
+        return (1, "outputs needs a run".to_string());
+    };
+    match api_text(base, "GET", &format!("/runs/{name}/outputs"), "") {
+        (0, body) => {
+            let entries: Vec<serde_json::Value> = serde_json::from_str(&body).unwrap_or_default();
+            let lines: Vec<String> = entries
+                .iter()
+                .map(|entry| {
+                    format!(
+                        "{} {} {}",
+                        entry["path"].as_str().unwrap_or(""),
+                        entry["size"].as_u64().unwrap_or(0),
+                        entry["digest"].as_str().unwrap_or("")
+                    )
+                })
+                .collect();
+            (0, lines.join("\n"))
+        }
+        other => other,
+    }
+}
+
+fn fetch_command(args: &[String], api: Option<&str>) -> (i32, String) {
+    let Some(base) = api else {
+        return (1, "fetch needs a cluster".to_string());
+    };
+    let Some(_name) = args.get(2) else {
+        return (1, "fetch needs a run".to_string());
+    };
+    let Some(path) = args.get(3) else {
+        return (1, "fetch needs a path".to_string());
+    };
+    match api_text(base, "GET", &format!("/objects/{path}"), "") {
+        (0, body) => {
+            if let Some(parent) = std::path::Path::new(path).parent() {
+                if !parent.as_os_str().is_empty() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+            }
+            if let Err(err) = std::fs::write(path, body.as_bytes()) {
+                return (1, err.to_string());
+            }
+            (0, path.clone())
+        }
+        other => other,
     }
 }
 
