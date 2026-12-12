@@ -279,6 +279,13 @@ pub fn load_report(snapshot: &LoadSnapshot) -> LoadReport {
     }
 }
 
+pub fn load_page(report: &LoadReport) -> String {
+    format!(
+        "<!DOCTYPE html>\n<html><head><title>Kluge</title></head><body>\n<pre>{}</pre>\n</body></html>\n",
+        format_load(report)
+    )
+}
+
 pub fn format_load(report: &LoadReport) -> String {
     let mut lines = vec![
         "cluster".to_string(),

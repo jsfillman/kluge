@@ -88,7 +88,7 @@ The current ticket is the first row that is `open`, whose dependencies are all `
 | [E21-T3](E21-T3.md) | done | E21-T2 | The claim has to be the work |
 | [E21-T4](E21-T4.md) | done | E21-T1, E21-T3, E17-T5 | Priority on the Job |
 | [E22-T1](E22-T1.md) | done | E21-T1, E17-T1 | Load and estimates |
-| [E22-T2](E22-T2.md) | open | E22-T1 | Web page |
+| [E22-T2](E22-T2.md) | done | E22-T1 | Web page |
 | [E22-T3](E22-T3.md) | blocked-on-display | E22-T2 | Desktop shell |
 
 ## Epics

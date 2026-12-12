@@ -8,7 +8,7 @@ pub use gesture::{gesture, gesture_out};
 pub use objects::{serve_objects, ObjectClient, ObjectMeta};
 pub use publish::{publish, ManifestEntry};
 pub use queue::{
-    bounded_priority, format_load, load_report, place, review, review_with, Assignment, ClaimWork,
+    bounded_priority, format_load, load_page, load_report, place, review, review_with, Assignment, ClaimWork,
     Decision, Evidence, JobOrder, LoadJob, LoadReport, LoadSnapshot, PoolOffer, QueueConfig, QueuePlan,
     WaitLine, Window,
 };
