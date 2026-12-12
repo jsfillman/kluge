@@ -1,3 +1,6 @@
+mod cache;
+pub use cache::{chunk_digest, serve_chunks, CacheClient, FileMeta};
+
 pub fn crate_name() -> &'static str {
     "kluge-check"
 }
@@ -8,12 +11,7 @@ pub fn select_outputs(into: &str, files: &[String]) -> (Vec<String>, Vec<Diagnos
     let prefix = format!("{}/", into.trim_end_matches('/'));
     for file in files {
         if file.split('/').any(|part| part == "..") {
-            diagnostics.push(plain(
-                Code::PathEscape,
-                "output path leaves into",
-                1,
-                file,
-            ));
+            diagnostics.push(plain(Code::PathEscape, "output path leaves into", 1, file));
             continue;
         }
         if file == into || file.starts_with(&prefix) {
@@ -37,16 +35,31 @@ pub struct AdmitView {
 pub fn check_admit(spec: &Spec, view: &AdmitView) -> Vec<Diagnostic> {
     let mut diagnostics = Vec::new();
     if view.caller.is_none() {
-        diagnostics.push(plain(Code::AuthIdentity, "caller is not authenticated", 1, "team"));
+        diagnostics.push(plain(
+            Code::AuthIdentity,
+            "caller is not authenticated",
+            1,
+            "team",
+        ));
     }
     if let Some(team) = &spec.team {
         if !view.teams.is_empty() && !view.teams.iter().any(|allowed| allowed == team) {
-            diagnostics.push(plain(Code::AuthTeam, "caller cannot charge this team", 1, team));
+            diagnostics.push(plain(
+                Code::AuthTeam,
+                "caller cannot charge this team",
+                1,
+                team,
+            ));
         }
     }
     if let Some(name) = &spec.name {
         if !valid_name(name) {
-            diagnostics.push(plain(Code::NameSyntax, "name does not match the pattern", 1, name));
+            diagnostics.push(plain(
+                Code::NameSyntax,
+                "name does not match the pattern",
+                1,
+                name,
+            ));
         } else if view.live_names.iter().any(|live| live == name) {
             diagnostics.push(suggestion_diag(
                 Code::NameTaken,
@@ -77,7 +90,12 @@ pub fn check_admit(spec: &Spec, view: &AdmitView) -> Vec<Diagnostic> {
             });
         }
         if !view.pull_ok {
-            diagnostics.push(plain(Code::ImagePull, "the cluster cannot pull the image", 1, image));
+            diagnostics.push(plain(
+                Code::ImagePull,
+                "the cluster cannot pull the image",
+                1,
+                image,
+            ));
         }
         let _ = pinned;
     }
@@ -118,7 +136,11 @@ pub enum Placement {
     Omitted,
 }
 
-pub fn classify(spec: &Spec, files: &[(&str, u64)], spill: Option<u64>) -> Vec<(String, Placement)> {
+pub fn classify(
+    spec: &Spec,
+    files: &[(&str, u64)],
+    spill: Option<u64>,
+) -> Vec<(String, Placement)> {
     let spill = spill.unwrap_or(1024 * 1024 * 1024);
     files
         .iter()
@@ -220,9 +242,19 @@ pub fn check_paths(spec: &Spec, fs: &FsView) -> Vec<Diagnostic> {
         let Some(value) = value else { continue };
         let resolved = resolve_fs_path(value, fs);
         if !within_root(&resolved, &fs.root) {
-            diagnostics.push(plain(Code::PathEscape, format!("{label} leaves the team root"), 1, value));
+            diagnostics.push(plain(
+                Code::PathEscape,
+                format!("{label} leaves the team root"),
+                1,
+                value,
+            ));
         } else if !fs.existing.iter().any(|path| path == &resolved) {
-            diagnostics.push(plain(Code::PathMissing, format!("{label} does not exist"), 1, value));
+            diagnostics.push(plain(
+                Code::PathMissing,
+                format!("{label} does not exist"),
+                1,
+                value,
+            ));
         }
     }
     diagnostics
@@ -263,7 +295,8 @@ pub struct NodeFact {
 }
 
 pub fn nodes_from(node_list: &str, pod_list: &str) -> Result<Vec<NodeFact>, String> {
-    let nodes: serde_json::Value = serde_json::from_str(node_list).map_err(|err| err.to_string())?;
+    let nodes: serde_json::Value =
+        serde_json::from_str(node_list).map_err(|err| err.to_string())?;
     let pods: serde_json::Value = serde_json::from_str(pod_list).map_err(|err| err.to_string())?;
     let occupied = occupied_nodes(&pods);
     let mut facts = Vec::new();
@@ -317,7 +350,10 @@ fn occupied_nodes(pods: &serde_json::Value) -> std::collections::BTreeSet<String
     names
 }
 
-fn node_fact(node: &serde_json::Value, occupied: &std::collections::BTreeSet<String>) -> Option<NodeFact> {
+fn node_fact(
+    node: &serde_json::Value,
+    occupied: &std::collections::BTreeSet<String>,
+) -> Option<NodeFact> {
     let taints = node
         .pointer("/spec/taints")
         .and_then(|item| item.as_array())?;
@@ -416,16 +452,33 @@ pub fn check_pool(spec: &Spec, nodes: &[NodeFact], quota: u32) -> Vec<Diagnostic
         Err(diagnostic) => return vec![diagnostic],
     };
     let shape = &resolved;
-    let matching: Vec<&NodeFact> = nodes.iter().filter(|node| node.kind == shape.kind).collect();
+    let matching: Vec<&NodeFact> = nodes
+        .iter()
+        .filter(|node| node.kind == shape.kind)
+        .collect();
     if matching.is_empty() {
-        return vec![plain(Code::PoolType, "gpu type is not on the reserved pool", 1, &shape.kind)];
+        return vec![plain(
+            Code::PoolType,
+            "gpu type is not on the reserved pool",
+            1,
+            &shape.kind,
+        )];
     }
     let per_node = matching[0].gpus;
-    let healthy: Vec<&NodeFact> = matching.iter().copied().filter(|node| node.healthy).collect();
+    let healthy: Vec<&NodeFact> = matching
+        .iter()
+        .copied()
+        .filter(|node| node.healthy)
+        .collect();
     let healthy_count = healthy.len() as u32;
     if shape.count > per_node {
         if per_node == 0 || shape.count % per_node != 0 {
-            return vec![plain(Code::PoolShape, "no machine has this shape", 1, &format!("on {} {}", shape.count, shape.kind))];
+            return vec![plain(
+                Code::PoolShape,
+                "no machine has this shape",
+                1,
+                &format!("on {} {}", shape.count, shape.kind),
+            )];
         }
         let wanted = shape.count / per_node;
         let total_gpus = per_node * healthy_count;
@@ -461,7 +514,11 @@ pub fn check_pool(spec: &Spec, nodes: &[NodeFact], quota: u32) -> Vec<Diagnostic
     let requested = spec.across;
     let total_requested = requested * shape.count;
     if requested > healthy_count || total_requested > quota {
-        let legal = healthy_count.min(if shape.count == 0 { 0 } else { quota / shape.count });
+        let legal = healthy_count.min(if shape.count == 0 {
+            0
+        } else {
+            quota / shape.count
+        });
         return vec![suggestion_diag(
             Code::PoolCapacity,
             "shape is larger than the pool",
@@ -581,7 +638,8 @@ fn unschedulable(pods: &serde_json::Value) -> bool {
                     .into_iter()
                     .flatten()
                     .any(|condition| {
-                        condition.get("reason").and_then(|item| item.as_str()) == Some("Unschedulable")
+                        condition.get("reason").and_then(|item| item.as_str())
+                            == Some("Unschedulable")
                     })
         })
 }
@@ -719,9 +777,7 @@ fn output_pattern(spec: &Spec) -> Option<String> {
     if let Some(path) = &spec.stdout {
         return Some(path.clone());
     }
-    spec.into
-        .as_ref()
-        .map(|dir| format!("{dir}/%x-%j.out"))
+    spec.into.as_ref().map(|dir| format!("{dir}/%x-%j.out"))
 }
 
 fn script_launch(spec: &Spec) -> bool {
@@ -968,7 +1024,11 @@ pub fn suggestions_for(text: &str, pool: &[PoolMachine]) -> Vec<Diagnostic> {
                 if let Some(suggestion) = shape_suggestion(&shape, pool) {
                     diagnostics.push(suggestion_diag(
                         Code::PoolShape,
-                        format!("each reserved node has {} {}", pool_gpus(pool, &shape.kind), shape.kind),
+                        format!(
+                            "each reserved node has {} {}",
+                            pool_gpus(pool, &shape.kind),
+                            shape.kind
+                        ),
                         line,
                         trimmed,
                         None,
@@ -1129,7 +1189,9 @@ pub fn check_local_layers(klugefile: &str, file: &str, cli: &str) -> Vec<Diagnos
         return diagnostics;
     }
     match resolve(&base, &file_phrases, &cli_phrases) {
-        Err(ResolveError::MissingRun) => diagnostics.push(plain(Code::ParseRun, "run is missing", 1, "run")),
+        Err(ResolveError::MissingRun) => {
+            diagnostics.push(plain(Code::ParseRun, "run is missing", 1, "run"))
+        }
         Err(ResolveError::Value { phrase: "for" }) => {
             diagnostics.push(plain(Code::ParseDuration, "for did not parse", 1, "for"))
         }
@@ -1140,7 +1202,9 @@ pub fn check_local_layers(klugefile: &str, file: &str, cli: &str) -> Vec<Diagnos
             if spec.duration.is_none() {
                 diagnostics.push(plain(Code::ParseDuration, "for is missing", 1, "for"));
             }
-            if spec.run.len() == 1 && is_local_script(&spec.run[0]) && !std::path::Path::new(&spec.run[0]).is_file()
+            if spec.run.len() == 1
+                && is_local_script(&spec.run[0])
+                && !std::path::Path::new(&spec.run[0]).is_file()
             {
                 diagnostics.push(plain(
                     Code::ParseRun,
@@ -1156,7 +1220,12 @@ pub fn check_local_layers(klugefile: &str, file: &str, cli: &str) -> Vec<Diagnos
 
 pub fn check_local_sbatch(text: &str) -> Vec<Diagnostic> {
     match read_sbatch(text) {
-        Err(error) => vec![plain(Code::ParseSbatch, error.message, error.line, error.text)],
+        Err(error) => vec![plain(
+            Code::ParseSbatch,
+            error.message,
+            error.line,
+            error.text,
+        )],
         Ok(spec) => {
             let mut diagnostics = Vec::new();
             if spec.duration.is_none() {
@@ -1197,7 +1266,12 @@ fn lex_layer(text: &str, diagnostics: &mut Vec<Diagnostic>) -> Option<Vec<Phrase
             None
         }
         Err(LexError::Unclosed { line }) => {
-            diagnostics.push(plain(Code::ParseRun, "run block is not closed", line, "\"\"\""));
+            diagnostics.push(plain(
+                Code::ParseRun,
+                "run block is not closed",
+                line,
+                "\"\"\"",
+            ));
             None
         }
     }
@@ -1207,7 +1281,12 @@ fn is_local_script(token: &str) -> bool {
     token.starts_with("./") || token.starts_with('/') || token.starts_with("../")
 }
 
-fn plain(code: Code, message: impl Into<String>, line: usize, text: impl Into<String>) -> Diagnostic {
+fn plain(
+    code: Code,
+    message: impl Into<String>,
+    line: usize,
+    text: impl Into<String>,
+) -> Diagnostic {
     Diagnostic {
         code,
         severity: Severity::Error,
@@ -1315,11 +1394,16 @@ pub fn render(diagnostic: &Diagnostic) -> String {
     let gutter = " ".repeat(width);
     let mut out = String::new();
     out.push_str(&format!("{severity}[{code}]: {}\n", diagnostic.message));
-    out.push_str(&format!("  --> {}:{}\n", diagnostic.span.file, diagnostic.span.line));
+    out.push_str(&format!(
+        "  --> {}:{}\n",
+        diagnostic.span.file, diagnostic.span.line
+    ));
     out.push_str(&format!("{gutter} |\n"));
     out.push_str(&format!(
         "{:>width$} | {}\n",
-        diagnostic.span.line, diagnostic.span.text, width = width
+        diagnostic.span.line,
+        diagnostic.span.text,
+        width = width
     ));
     let caret_at = diagnostic.span.column.saturating_sub(1);
     let caret_len = diagnostic.span.text.len().saturating_sub(caret_at).max(1);
@@ -1341,11 +1425,14 @@ pub fn render(diagnostic: &Diagnostic) -> String {
         if let Some(first) = replacement.next() {
             out.push_str(&format!(
                 "{:>width$} - {}\n",
-                diagnostic.span.line, diagnostic.span.text, width = width
+                diagnostic.span.line,
+                diagnostic.span.text,
+                width = width
             ));
             out.push_str(&format!(
                 "{:>width$} + {first}\n",
-                diagnostic.span.line, width = width
+                diagnostic.span.line,
+                width = width
             ));
             let mut line = diagnostic.span.line;
             for extra in replacement {
@@ -1537,8 +1624,7 @@ fn parse_slurm_time(value: &str) -> Result<std::time::Duration, ()> {
     let seconds = match parts.as_slice() {
         [minutes] => minutes.parse::<u64>().map_err(|_| ())? * 60,
         [minutes, seconds] => {
-            minutes.parse::<u64>().map_err(|_| ())? * 60
-                + seconds.parse::<u64>().map_err(|_| ())?
+            minutes.parse::<u64>().map_err(|_| ())? * 60 + seconds.parse::<u64>().map_err(|_| ())?
         }
         [hours, minutes, seconds] => {
             hours.parse::<u64>().map_err(|_| ())? * 3600
@@ -1775,7 +1861,11 @@ fn set_phrase(spec: &mut Spec, phrase: &Phrase) -> Result<(), ResolveError> {
                 spec.run.clear();
             } else {
                 spec.script = None;
-                spec.run = phrase.value.split_whitespace().map(str::to_string).collect();
+                spec.run = phrase
+                    .value
+                    .split_whitespace()
+                    .map(str::to_string)
+                    .collect();
             }
         }
         "on" => spec.on = Some(parse_on(&phrase.value).map_err(|_| bad())?),
@@ -1784,7 +1874,9 @@ fn set_phrase(spec: &mut Spec, phrase: &Phrase) -> Result<(), ResolveError> {
         "use" => spec.image = Some(phrase.value.clone()),
         "name" => spec.name = Some(phrase.value.clone()),
         "into" => spec.into = Some(phrase.value.clone()),
-        "with" => spec.with.push(parse_with(&phrase.value).map_err(|_| bad())?),
+        "with" => spec
+            .with
+            .push(parse_with(&phrase.value).map_err(|_| bad())?),
         "team" => spec.team = Some(phrase.value.clone()),
         "dir" => spec.dir = Some(phrase.value.clone()),
         _ => {}
@@ -1802,14 +1894,22 @@ pub struct Phrase {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum LexError {
-    Unknown { line: usize, token: String },
-    Ambiguous { line: usize, names: Vec<&'static str> },
+    Unknown {
+        line: usize,
+        token: String,
+    },
+    Ambiguous {
+        line: usize,
+        names: Vec<&'static str>,
+    },
     Duplicate {
         phrase: &'static str,
         first_line: usize,
         second_line: usize,
     },
-    Unclosed { line: usize },
+    Unclosed {
+        line: usize,
+    },
 }
 
 pub fn lex(text: &str) -> Result<Vec<Phrase>, LexError> {
@@ -1873,7 +1973,11 @@ pub fn lex(text: &str) -> Result<Vec<Phrase>, LexError> {
     Ok(phrases)
 }
 
-fn remember(seen: &mut Vec<(&'static str, usize)>, name: &'static str, line: usize) -> Result<(), LexError> {
+fn remember(
+    seen: &mut Vec<(&'static str, usize)>,
+    name: &'static str,
+    line: usize,
+) -> Result<(), LexError> {
     if name == "with" {
         return Ok(());
     }
