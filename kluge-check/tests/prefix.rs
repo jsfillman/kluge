@@ -49,7 +49,7 @@ fn first_letters_are_unique_in_each_table() {
         "run", "status", "logs", "cancel", "watch", "explain", "debug", "attach",
     ];
     let phrases = [
-        "run", "on", "across", "for", "use", "name", "into", "with", "team", "dir",
+        "run", "on", "across", "for", "use", "name", "into", "with", "team", "dir", "project",
     ];
     assert_eq!(VERBS, verbs);
     assert_eq!(PHRASES, phrases);

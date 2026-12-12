@@ -7,7 +7,7 @@ pub use cache::{chunk_digest, serve_chunks, CacheClient, FileMeta};
 pub use gesture::{gesture, gesture_out};
 pub use objects::{serve_objects, ObjectClient, ObjectMeta};
 pub use publish::{publish, ManifestEntry};
-pub use queue::{place, Assignment, JobOrder, PoolOffer, QueueConfig, QueuePlan};
+pub use queue::{place, Assignment, JobOrder, PoolOffer, QueueConfig, QueuePlan, Window};
 
 pub fn crate_name() -> &'static str {
     "kluge-check"
@@ -1494,6 +1494,7 @@ pub fn read_sbatch(text: &str) -> Result<Spec, SbatchError> {
         with: Vec::new(),
         team: None,
         dir: None,
+        project: None,
         cpus: None,
         memory: None,
         script: None,
@@ -1677,6 +1678,9 @@ pub fn render_sentence(spec: &Spec) -> String {
     if let Some(team) = &spec.team {
         lines.push(format!("team {team}"));
     }
+    if let Some(project) = &spec.project {
+        lines.push(format!("project {project}"));
+    }
     if let Some(dir) = &spec.dir {
         lines.push(format!("dir {dir}"));
     }
@@ -1730,6 +1734,8 @@ pub struct Spec {
     pub with: Vec<(String, String)>,
     pub team: Option<String>,
     pub dir: Option<String>,
+    #[serde(default)]
+    pub project: Option<String>,
     pub cpus: Option<String>,
     pub memory: Option<String>,
     pub script: Option<String>,
@@ -1801,6 +1807,7 @@ pub fn resolve(
         with: Vec::new(),
         team: None,
         dir: None,
+        project: None,
         cpus: None,
         memory: None,
         script: None,
@@ -1887,6 +1894,7 @@ fn set_phrase(spec: &mut Spec, phrase: &Phrase) -> Result<(), ResolveError> {
             .push(parse_with(&phrase.value).map_err(|_| bad())?),
         "team" => spec.team = Some(phrase.value.clone()),
         "dir" => spec.dir = Some(phrase.value.clone()),
+        "project" => spec.project = Some(phrase.value.clone()),
         _ => {}
     }
     Ok(())
@@ -2088,7 +2096,7 @@ pub const VERBS: &[&str] = &[
 ];
 
 pub const PHRASES: &[&str] = &[
-    "run", "on", "across", "for", "use", "name", "into", "with", "team", "dir",
+    "run", "on", "across", "for", "use", "name", "into", "with", "team", "dir", "project",
 ];
 
 const VERB_SYNONYMS: &[(&str, &str)] = &[("ssh", "attach"), ("stop", "cancel")];

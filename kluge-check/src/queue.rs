@@ -27,6 +27,39 @@ pub struct Assignment {
     pub held: bool,
 }
 
+#[derive(Clone, Debug)]
+pub struct Window {
+    pub name: String,
+    pub expiry: i64,
+    pub now: i64,
+    pub projects: Vec<String>,
+    pub people: Vec<String>,
+}
+
+pub struct Claim {
+    pub bump: bool,
+    pub message: String,
+}
+
+impl Window {
+    pub fn claim(&self, project: Option<&str>, person: Option<&str>) -> Claim {
+        let open = self.now < self.expiry;
+        let listed_project = project.is_some_and(|name| self.projects.iter().any(|item| item == name));
+        let listed_person = person.is_some_and(|name| self.people.iter().any(|item| item == name));
+        if open && listed_project && listed_person {
+            Claim {
+                bump: true,
+                message: String::new(),
+            }
+        } else {
+            Claim {
+                bump: false,
+                message: format!("window {} did not apply", self.name),
+            }
+        }
+    }
+}
+
 pub struct QueuePlan {
     pub jobs: Vec<Assignment>,
     pub reserve_gpus: u32,
