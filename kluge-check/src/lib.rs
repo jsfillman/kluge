@@ -2,10 +2,12 @@ mod cache;
 mod gesture;
 mod objects;
 mod publish;
+mod queue;
 pub use cache::{chunk_digest, serve_chunks, CacheClient, FileMeta};
 pub use gesture::{gesture, gesture_out};
 pub use objects::{serve_objects, ObjectClient, ObjectMeta};
 pub use publish::{publish, ManifestEntry};
+pub use queue::{place, Assignment, JobOrder, PoolOffer, QueueConfig, QueuePlan};
 
 pub fn crate_name() -> &'static str {
     "kluge-check"

@@ -83,7 +83,7 @@ The current ticket is the first row that is `open`, whose dependencies are all `
 | [E20-T2](E20-T2.md) | later | E17-T1, E8-T3 | A failed machine is not a result |
 | [E20-T3](E20-T3.md) | later | E1-T6 | Arrays and dependencies |
 | [E20-T4](E20-T4.md) | later | E13-T4 | An agent API beyond `--json` |
-| [E21-T1](E21-T1.md) | open | E17-T5 | Small reserve and aging |
+| [E21-T1](E21-T1.md) | done | E17-T5 | Small reserve and aging |
 | [E21-T2](E21-T2.md) | open | E21-T1 | Project windows |
 | [E21-T3](E21-T3.md) | open | E21-T2 | The claim has to be the work |
 | [E21-T4](E21-T4.md) | open | E21-T1, E21-T3, E17-T5 | Priority on the Job |
