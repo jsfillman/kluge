@@ -60,6 +60,82 @@ impl Window {
     }
 }
 
+pub struct ClaimWork {
+    pub project: String,
+    pub sentence: String,
+    pub dir: String,
+    pub into: String,
+}
+
+pub struct Evidence {
+    pub paths: Vec<String>,
+    pub commits: Vec<String>,
+    pub admin_paths: Vec<String>,
+    pub admin_keywords: Vec<String>,
+}
+
+pub struct Decision {
+    pub applies: bool,
+    pub because: String,
+}
+
+pub fn review(claim: &ClaimWork, evidence: &Evidence) -> Decision {
+    let _ = (&claim.project, &claim.sentence, &claim.dir, &claim.into);
+    let mut used = Vec::new();
+    for path in &evidence.paths {
+        if evidence.admin_paths.iter().any(|admin| path.starts_with(admin)) {
+            used.push(path.clone());
+        }
+    }
+    for subject in &evidence.commits {
+        if evidence
+            .admin_keywords
+            .iter()
+            .any(|word| subject.contains(word))
+        {
+            used.push(subject.clone());
+        }
+    }
+    if used.is_empty() {
+        let shown = evidence
+            .paths
+            .first()
+            .or(evidence.commits.first())
+            .cloned()
+            .unwrap_or_default();
+        Decision {
+            applies: false,
+            because: shown,
+        }
+    } else {
+        Decision {
+            applies: true,
+            because: used.join(" "),
+        }
+    }
+}
+
+pub fn review_with<F>(claim: &ClaimWork, evidence: &Evidence, plugin: F) -> Decision
+where
+    F: FnOnce(&ClaimWork, &Evidence) -> Result<Decision, String>,
+{
+    match plugin(claim, evidence) {
+        Ok(decision) => decision,
+        Err(_) => Decision {
+            applies: false,
+            because: "the reviewer failed".to_string(),
+        },
+    }
+}
+
+pub fn bounded_priority(normal: i64, window: i64, applies: bool) -> i64 {
+    if applies {
+        window.max(normal)
+    } else {
+        normal
+    }
+}
+
 pub struct QueuePlan {
     pub jobs: Vec<Assignment>,
     pub reserve_gpus: u32,

@@ -7,7 +7,10 @@ pub use cache::{chunk_digest, serve_chunks, CacheClient, FileMeta};
 pub use gesture::{gesture, gesture_out};
 pub use objects::{serve_objects, ObjectClient, ObjectMeta};
 pub use publish::{publish, ManifestEntry};
-pub use queue::{place, Assignment, JobOrder, PoolOffer, QueueConfig, QueuePlan, Window};
+pub use queue::{
+    bounded_priority, place, review, review_with, Assignment, ClaimWork, Decision, Evidence, JobOrder,
+    PoolOffer, QueueConfig, QueuePlan, Window,
+};
 
 pub fn crate_name() -> &'static str {
     "kluge-check"
