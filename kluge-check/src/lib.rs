@@ -1,5 +1,7 @@
 mod cache;
+mod objects;
 pub use cache::{chunk_digest, serve_chunks, CacheClient, FileMeta};
+pub use objects::{serve_objects, ObjectClient, ObjectMeta};
 
 pub fn crate_name() -> &'static str {
     "kluge-check"
