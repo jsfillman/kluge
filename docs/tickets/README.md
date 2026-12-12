@@ -77,7 +77,7 @@ The current ticket is the first row that is `open`, whose dependencies are all `
 | [E19-T4](E19-T4.md) | done | E19-T2, E19-T3 | Publish the hybrid manifest |
 | [E19-T5](E19-T5.md) | done | E19-T4, E17-T1 | `outputs` and `fetch` |
 | [E19-T6](E19-T6.md) | done | E19-T2 | The working directory |
-| [E19-T8](E19-T8.md) | open | E19-T4 | Drag and drop |
+| [E19-T8](E19-T8.md) | done | E19-T4 | Drag and drop |
 | [E19-T7](E19-T7.md) | blocked-on-display | E19-T6 | Mount |
 | [E20-T1](E20-T1.md) | later | E8-T3 | Borrow idle Slinky nodes |
 | [E20-T2](E20-T2.md) | later | E17-T1, E8-T3 | A failed machine is not a result |
