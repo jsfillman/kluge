@@ -687,11 +687,11 @@ pub fn render_at(spec: &Spec, queue: &str, priority: i64, site: &Site) -> String
     let pod = pod_template(spec, if spec.across <= 1 { 6 } else { 12 }, site);
     let job = if spec.across <= 1 {
         format!(
-            "apiVersion: batch/v1\nkind: Job\nmetadata:\n  name: {name}\n  labels:\n    kueue.x-k8s.io/queue-name: {queue}\n    kueue.x-k8s.io/priority: \"{priority}\"\nspec:\n  suspend: true\n  activeDeadlineSeconds: {deadline}\n  template:\n    spec:\n{pod}"
+            "apiVersion: batch/v1\nkind: Job\nmetadata:\n  name: {name}\n  labels:\n    kueue.x-k8s.io/queue-name: {queue}\n    kueue.x-k8s.io/priority: \"{priority}\"\nspec:\n  suspend: true\n  backoffLimit: 0\n  activeDeadlineSeconds: {deadline}\n  template:\n    spec:\n{pod}"
         )
     } else {
         format!(
-            "apiVersion: jobset.x-k8s.io/v1alpha2\nkind: JobSet\nmetadata:\n  name: {name}\n  labels:\n    kueue.x-k8s.io/queue-name: {queue}\n    kueue.x-k8s.io/priority: \"{priority}\"\nspec:\n  replicatedJobs:\n  - name: workers\n    replicas: {}\n    template:\n      spec:\n        suspend: true\n        parallelism: 1\n        completions: 1\n        activeDeadlineSeconds: {deadline}\n        template:\n          spec:\n{pod}",
+            "apiVersion: jobset.x-k8s.io/v1alpha2\nkind: JobSet\nmetadata:\n  name: {name}\n  labels:\n    kueue.x-k8s.io/queue-name: {queue}\n    kueue.x-k8s.io/priority: \"{priority}\"\nspec:\n  replicatedJobs:\n  - name: workers\n    replicas: {}\n    template:\n      spec:\n        suspend: true\n        backoffLimit: 0\n        parallelism: 1\n        completions: 1\n        activeDeadlineSeconds: {deadline}\n        template:\n          spec:\n{pod}",
             spec.across
         )
     };

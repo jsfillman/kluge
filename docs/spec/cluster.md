@@ -32,6 +32,7 @@ A namespace does not own nodes. The taint does. Any other service account that c
 - GPU request from `on`
 - completions and parallelism from `across`
 - wall time from `for`, as the Job's active deadline
+- no retry: `backoffLimit: 0` on the Job and on each child Job of a JobSet. A run whose command fails is failed once, as a Slurm batch job is
 - working directory from `dir`
 - the shared filesystem mounted read-write only at the team root
 - env from `with`, plus the compatibility environment below

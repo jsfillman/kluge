@@ -7,6 +7,7 @@ metadata:
     kueue.x-k8s.io/priority: "0"
 spec:
   suspend: true
+  backoffLimit: 0
   activeDeadlineSeconds: 3600
   template:
     spec:

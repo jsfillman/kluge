@@ -12,6 +12,7 @@ spec:
     template:
       spec:
         suspend: true
+        backoffLimit: 0
         parallelism: 1
         completions: 1
         activeDeadlineSeconds: 3600

@@ -122,3 +122,11 @@ fn a_two_machine_argv_is_quoted_too() {
     let yaml = kluge_check::render_at(&spec, "kluge", 0, &local_site());
     assert!(yaml.contains("command:\n              - \"true\"\n"), "{yaml}");
 }
+
+#[test]
+fn a_failed_run_is_not_retried() {
+    let job = kluge_check::render_at(&bare(""), "kluge", 0, &local_site());
+    assert!(job.contains("\n  suspend: true\n  backoffLimit: 0\n"), "{job}");
+    let jobset = kluge_check::render_at(&bare("across 2\n"), "kluge", 0, &local_site());
+    assert!(jobset.contains("\n        suspend: true\n        backoffLimit: 0\n"), "{jobset}");
+}
