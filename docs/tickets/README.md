@@ -121,7 +121,7 @@ Applied to the rows below, that rule gives this order from here: E23-T1, E23-T2,
 | [E25-T3](E25-T3.md) | later | E24-T9 | Caller identity |
 | [E26-T1](E26-T1.md) | done | E24-T9, E14-T2 | The app bundle |
 | [E26-T2](E26-T2.md) | done | E26-T1, E25-T1 | Menu and load from the live API |
-| [E26-T3](E26-T3.md) | open | E26-T2, E22-T4 | The load window is ST-UI |
+| [E26-T3](E26-T3.md) | done | E26-T2, E22-T4 | The load window is ST-UI |
 
 ## Epics
 

@@ -9,11 +9,26 @@ BIN="${APP}/Contents/MacOS"
 
 cargo build --release --manifest-path "${ROOT}/Cargo.toml" -p kluge-cli
 
+# The load window is drawn with ST-UI, a private checkout beside this
+# repository. Without it the bundle is built with no window.
+DESK="${HERE}/kluge-desk"
+STUI="${ROOT}/../simian-terminal/st-ui/crates/st-ui"
+WINDOW=""
+if [ -d "${STUI}" ]; then
+  cargo build --release --manifest-path "${DESK}/Cargo.toml"
+  WINDOW="${DESK}/target/release/kluge-desk"
+else
+  echo "ST-UI is not at ${STUI}. The bundle will have no load window. See docs/spec/desktop.md \"ST-UI\"." >&2
+fi
+
 rm -rf "${ROOT}/target/Kluge.app"
 mkdir -p "${BIN}" "${APP}/Contents/Resources"
 
 swiftc -O -o "${BIN}/KlugeMenu" "${HERE}/KlugeMenu/main.swift"
 cp "${ROOT}/target/release/kluge" "${BIN}/kluge"
+if [ -n "${WINDOW}" ]; then
+  cp "${WINDOW}" "${BIN}/kluge-desk"
+fi
 
 # The existing logo, as the bundle's icon. A logo that sips cannot
 # convert leaves the bundle without one.

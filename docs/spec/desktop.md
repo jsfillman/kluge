@@ -41,14 +41,15 @@ The last menu item but one is `Load`. It starts `kluge-desk` from the bundle, or
 The window shows:
 
 - **The pool.** One cell for each GPU, grouped by machine count and size as `GET /pool` reports them. A busy cell takes the colour of its run. The cells are filled in the order of the run list. They show how many GPUs are busy and whose they are. They do not claim which machine a run is on, because the API does not say.
+- **What is waiting.** Under the pool, one outlined cell for each GPU a waiting run asks for, in that run's colour. They are outside the pool's boxes because they are not GPUs.
 - **Two gauges.** The share of the pool that is busy, and the share that is the caller's. They are ST-UI knobs used as dials. They do not take the mouse.
 - **The numbers of `kluge load`.** Busy, free, held, the caller's running GPUs and waiting GPU-hours.
-- **The runs.** Name, state, GPUs, age, and for a waiting run its estimated start. A click on a row selects it. Selecting is the only thing a click does.
+- **The runs.** Name, state, GPUs, age, and an estimate: for a waiting run its start, for a running run its end. Live runs come first, then finished runs, youngest first. A click on a row selects it. Selecting is the only thing a click does.
 - **The selected run.** Its explain line, and the tail of its log.
 
-It has no control that submits, cancels, syncs, attaches, or changes priority. When `kluge load --json` fails, the window says what `kluge` said and keeps the last picture dimmed.
+It has no control that submits, cancels, syncs, attaches, or changes priority. When `kluge load --json` fails, the window says what `kluge` said and keeps the last picture dimmed. It does not animate. It draws when a read, a click, or a resize changes the picture, and sleeps between them.
 
-`kluge-desk --png FILE` draws one frame into a PNG and exits without opening a window. `--data FILE` reads the JSON from a file and not from `kluge`. They exist so the drawing can be looked at and tested. A PNG made this way is a rendering. It is not a screenshot and closes no screenshot ticket.
+`kluge-desk --png FILE` draws one frame into a PNG and exits without opening a window. `--data FILE` reads the JSON from a file and not from `kluge`. `--log FILE` does the same for the selected run's log. `--scale N` sets the pixels for each point, 2 unless given. `--kluge PATH` names the `kluge` to run when it is not beside the program. They exist so the drawing can be looked at and tested. A PNG made this way is a rendering. It is not a screenshot and closes no screenshot ticket.
 
 ## Screenshots
 
