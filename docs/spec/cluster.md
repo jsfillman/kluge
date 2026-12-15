@@ -166,7 +166,7 @@ Everything above this heading can be tested against a recorded server. This sect
 
 **Cancel.** `DELETE /runs/<name>` deletes the run's Job or JobSet with `propagationPolicy: Background`, then its ConfigMap. Deleting a run that is already gone is not an error.
 
-**The team volume.** The pod mounts `team.claim` at `team.root`, read-write, and nowhere else. `dir` is the working directory inside that mount. The controller mounts the same claim at the same path, so a directory check is a stat of the real tree.
+**The team volume.** The pod mounts `team.claim` at `team.root`, read-write, and nowhere else. `dir` is the working directory inside that mount. The controller mounts the same claim at the same path, so a directory check is a stat of the real tree. It stats `dir` and `into` each time it checks a run. A controller given a list of directories instead, as the tests do, checks against the list.
 
 **The pool route.** `GET /pool` returns the reserved machines the controller last read. `kluge run --fix` uses it for a `pool.shape` suggestion. With no address, `--fix` does not offer a shape rewrite, because it does not know the machine.
 

@@ -726,7 +726,18 @@ pub fn team_quota(raw: Option<&str>) -> u32 {
 pub fn admit(run: &Run) -> Admission {
     let mut diagnostics = Vec::new();
     diagnostics.extend(kluge_check::check_pool(&run.spec, &run.nodes, run.quota));
-    diagnostics.extend(kluge_check::check_paths(&run.spec, &run.fs));
+    if run.fs.existing.is_empty() {
+        // No list was given: the team root is mounted, so stat it.
+        if let Some(dir) = run.spec.dir.as_deref() {
+            diagnostics.extend(kluge_check::inspect_root(
+                std::path::Path::new(&run.fs.root),
+                std::path::Path::new(dir),
+                run.spec.into.as_deref().map(std::path::Path::new),
+            ));
+        }
+    } else {
+        diagnostics.extend(kluge_check::check_paths(&run.spec, &run.fs));
+    }
     diagnostics.extend(kluge_check::check_admit(&run.spec, &run.view));
     let errors: Vec<_> = diagnostics
         .iter()

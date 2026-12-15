@@ -42,8 +42,8 @@ fn main() {
         nodes,
         quota: kluge_controller::team_quota(std::env::var("KLUGE_TEAM_MAX_GPUS").ok().as_deref()),
         fs: FsView {
-            root: root.clone(),
-            existing: vec![root],
+            root,
+            existing: Vec::new(),
             links: Vec::new(),
         },
     };
