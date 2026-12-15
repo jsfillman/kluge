@@ -95,7 +95,7 @@ Applied to the rows below, that rule gives this order from here: E23-T1, E23-T2,
 | [E22-T4](E22-T4.md) | done | E22-T1, E26-T2 | A waiting job waits for the running work too |
 | [E23-T1](E23-T1.md) | done | E7-T1 | Local cluster |
 | [E23-T2](E23-T2.md) | done | E23-T1 | Controller image |
-| [E23-T3](E23-T3.md) | open | E23-T2, E22-T3 | Remove the chart without stranding a pod |
+| [E23-T3](E23-T3.md) | done | E23-T2, E22-T3 | Remove the chart without stranding a pod |
 | [E24-T1](E24-T1.md) | done | E23-T2, E16-T2 | Read a real response |
 | [E24-T2](E24-T2.md) | done | E24-T1 | Reach the API server |
 | [E24-T10](E24-T10.md) | done | E24-T2 | Env values are strings |

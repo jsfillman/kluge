@@ -79,7 +79,21 @@ controller:
 
 The researcher's address is a port-forward: `kubectl.docker --context docker-desktop -n kluge port-forward svc/kluge-controller 8080:8080`, then `KLUGE_API=127.0.0.1:8080`.
 
-`deploy/local/down.sh` uninstalls the chart, Kueue, and JobSet, and removes the taints, labels, and simulated GPUs. The cluster itself stays.
+A new NFSv4 server holds every write for 90 seconds, in case the clients of an earlier server come back for their locks. A new install has none, and a run started in that window shows `running` and prints nothing. `install.sh` ends the wait once the server is up.
+
+## Remove
+
+`deploy/local/down.sh` removes the runs, the chart, the team volume, Kueue, and JobSet, and then the taints, labels, and simulated GPUs. The cluster itself stays. What was on the team volume is gone.
+
+It goes in this order, because each step needs the next thing still running:
+
+1. The runs and their Jobs and JobSets. Kueue and JobSet release them.
+2. The controller, which has the team volume mounted. The script waits until no pod but the volume's server is left.
+3. The volume, with its server. A server that goes first leaves a mount that no node can drop, and the namespace stays `Terminating`.
+4. The chart and the `kluge` namespace. Kueue releases the queue.
+5. Kueue and JobSet. Deleting Kueue first leaves finalizers that nothing can clear.
+
+If a pod does not go away, the script names it and stops before step 3.
 
 ## Versions
 
