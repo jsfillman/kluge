@@ -888,7 +888,8 @@ fn block_scalar(body: &str) -> String {
 
 fn push_env(body: &mut String, i2: &str, i4: &str, key: &str, value: &str) {
     body.push_str(&format!("{i2}- name: {key}\n"));
-    body.push_str(&format!("{i4}value: {value}\n"));
+    let escaped = value.replace('\\', "\\\\").replace('"', "\\\"");
+    body.push_str(&format!("{i4}value: \"{escaped}\"\n"));
 }
 
 fn write_allocation_env(body: &mut String, i2: &str, i4: &str, spec: &Spec, job: &str, gpus: u32) {

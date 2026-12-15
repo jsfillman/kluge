@@ -30,8 +30,8 @@ fn signal_is_seconds_before_the_deadline() {
     )
     .unwrap();
     let yaml = render_workload(&spec);
-    assert!(yaml.contains("value: TERM"), "{yaml}");
-    assert!(yaml.contains("value: 3540"), "{yaml}");
+    assert!(yaml.contains("value: \"TERM\""), "{yaml}");
+    assert!(yaml.contains("value: \"3540\""), "{yaml}");
     assert!(yaml.contains("- /kluge/launch\n"), "{yaml}");
 }
 

@@ -14,7 +14,7 @@ fn one_pod_index_is_zero() {
     .unwrap();
     let yaml = render_workload(&spec);
     let rank = env_after(&yaml, "RANK");
-    assert!(rank.contains("value: 0"), "{rank}");
+    assert!(rank.contains("value: \"0\""), "{rank}");
     assert!(!rank.contains("valueFrom"), "{rank}");
     assert!(yaml.contains("out/sample-sample-0.txt"), "{yaml}");
     assert!(!yaml.contains("job-index"), "{yaml}");
@@ -35,8 +35,8 @@ fn many_pods_read_the_jobset_index() {
         );
     }
     assert!(yaml.contains("out/$(RANK).txt"), "{yaml}");
-    assert!(env_after(&yaml, "MASTER_ADDR").contains("value: sample-0"), "{yaml}");
-    assert!(env_after(&yaml, "MASTER_PORT").contains("value: 29500"), "{yaml}");
-    assert!(env_after(&yaml, "WORLD_SIZE").contains("value: 4"), "{yaml}");
-    assert!(env_after(&yaml, "SLURM_NNODES").contains("value: 4"), "{yaml}");
+    assert!(env_after(&yaml, "MASTER_ADDR").contains("value: \"sample-0\""), "{yaml}");
+    assert!(env_after(&yaml, "MASTER_PORT").contains("value: \"29500\""), "{yaml}");
+    assert!(env_after(&yaml, "WORLD_SIZE").contains("value: \"4\""), "{yaml}");
+    assert!(env_after(&yaml, "SLURM_NNODES").contains("value: \"4\""), "{yaml}");
 }

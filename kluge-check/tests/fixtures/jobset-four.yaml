@@ -26,15 +26,15 @@ spec:
               - train.py
               env:
               - name: NCCL_DEBUG
-                value: INFO
+                value: "INFO"
               - name: SLURM_JOB_ID
-                value: ablation
+                value: "ablation"
               - name: SLURM_JOB_NAME
-                value: ablation
+                value: "ablation"
               - name: SLURM_NNODES
-                value: 4
+                value: "4"
               - name: SLURM_JOB_NUM_NODES
-                value: 4
+                value: "4"
               - name: SLURM_NODEID
                 valueFrom:
                   fieldRef:
@@ -48,27 +48,27 @@ spec:
                   fieldRef:
                     fieldPath: metadata.labels['jobset.sigs.k8s.io/job-index']
               - name: SLURM_NTASKS
-                value: 4
+                value: "4"
               - name: SLURM_CPUS_PER_TASK
-                value: 4
+                value: "4"
               - name: SLURM_GPUS_ON_NODE
-                value: 8
+                value: "8"
               - name: SLURM_SUBMIT_DIR
-                value: /scratch/kernel-search
+                value: "/scratch/kernel-search"
               - name: RANK
                 valueFrom:
                   fieldRef:
                     fieldPath: metadata.labels['jobset.sigs.k8s.io/job-index']
               - name: WORLD_SIZE
-                value: 4
+                value: "4"
               - name: LOCAL_RANK
                 valueFrom:
                   fieldRef:
                     fieldPath: metadata.labels['jobset.sigs.k8s.io/job-index']
               - name: MASTER_ADDR
-                value: ablation-0
+                value: "ablation-0"
               - name: MASTER_PORT
-                value: 29500
+                value: "29500"
               resources:
                 requests:
                   cpu: "4"

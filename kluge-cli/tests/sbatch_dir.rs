@@ -24,7 +24,7 @@ fn missing_chdir_uses_the_file_directory() {
     assert_eq!(spec.dir.as_deref(), Some(dir.to_str().unwrap()));
     let yaml = render_workload(&spec);
     assert!(
-        yaml.contains(&format!("value: {}", dir.display())),
+        yaml.contains(&format!("value: \"{}\"", dir.display())),
         "{yaml}"
     );
     let _ = std::fs::remove_dir_all(dir);
