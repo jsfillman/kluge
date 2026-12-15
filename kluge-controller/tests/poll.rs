@@ -28,6 +28,7 @@ fn state() -> State {
         runs: Vec::new(),
         cluster: kluge_controller::MemoryCluster::default(),
         apiserver: None,
+        store: None,
     }
 }
 

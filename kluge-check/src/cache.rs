@@ -30,6 +30,40 @@ pub fn chunk_digest(bytes: &[u8]) -> String {
         .collect()
 }
 
+/// A path as it goes in a request line.
+pub fn encode_path(path: &str) -> String {
+    let mut out = String::new();
+    for byte in path.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' => out.push(byte as char),
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
+}
+
+/// The path a request line named. None when it is not one.
+pub fn decode_path(raw: &str) -> Option<String> {
+    let mut out = Vec::new();
+    let mut bytes = raw.bytes();
+    while let Some(byte) = bytes.next() {
+        if byte != b'%' {
+            out.push(byte);
+            continue;
+        }
+        let high = (bytes.next()? as char).to_digit(16)?;
+        let low = (bytes.next()? as char).to_digit(16)?;
+        out.push((high * 16 + low) as u8);
+    }
+    String::from_utf8(out).ok()
+}
+
+/// What the other end said when it refused.
+pub(crate) fn refusal(status: u16, body: &[u8]) -> String {
+    let body = String::from_utf8_lossy(body);
+    format!("{status} {}", body.trim()).trim_end().to_string()
+}
+
 pub fn serve_chunks() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").expect("chunk cache");
     let addr = listener.local_addr().expect("chunk cache");
@@ -74,11 +108,11 @@ impl CacheClient {
     }
 
     pub fn put_chunk(&self, digest: &str, bytes: &[u8]) -> Result<(), String> {
-        let (status, _) = exchange(&self.base, "PUT", &format!("/chunks/{digest}"), &[], bytes)?;
+        let (status, body) = exchange(&self.base, "PUT", &format!("/chunks/{digest}"), &[], bytes)?;
         if status == 200 {
             Ok(())
         } else {
-            Err(format!("{status}"))
+            Err(refusal(status, &body))
         }
     }
 
@@ -91,7 +125,7 @@ impl CacheClient {
     ) -> Result<(), String> {
         let end = start + bytes.len() as u64 - 1;
         let header = format!("Content-Range: bytes {start}-{end}/{total}");
-        let (status, _) = exchange(
+        let (status, body) = exchange(
             &self.base,
             "PUT",
             &format!("/chunks/{digest}"),
@@ -101,32 +135,34 @@ impl CacheClient {
         if status == 200 {
             Ok(())
         } else {
-            Err(format!("{status}"))
+            Err(refusal(status, &body))
         }
     }
 
     pub fn get_chunk(&self, digest: &str) -> Result<Vec<u8>, String> {
         let (status, body) = exchange(&self.base, "GET", &format!("/chunks/{digest}"), &[], b"")?;
-        if status == 200 {
-            Ok(body)
-        } else {
-            Err(format!("{status}"))
+        if status != 200 {
+            return Err(refusal(status, &body));
         }
+        if chunk_digest(&body) != digest {
+            return Err(format!("chunk {digest} did not arrive whole"));
+        }
+        Ok(body)
     }
 
     pub fn put_file(&self, path: &str, digest: &str, size: u64, mode: &str) -> Result<(), String> {
         let body = serde_json::json!({ "digest": digest, "size": size, "mode": mode }).to_string();
-        let (status, _) = exchange(
+        let (status, body) = exchange(
             &self.base,
             "PUT",
-            &format!("/files/{path}"),
+            &format!("/files/{}", encode_path(path)),
             &["Content-Type: application/json".to_string()],
             body.as_bytes(),
         )?;
         if status == 200 {
             Ok(())
         } else {
-            Err(format!("{status}"))
+            Err(refusal(status, &body))
         }
     }
 
@@ -139,14 +175,14 @@ impl CacheClient {
         let (status, body) = exchange(
             &self.base,
             "GET",
-            &format!("/files?prefix={prefix}"),
+            &format!("/files?prefix={}", encode_path(prefix)),
             &[],
             b"",
         )?;
         if status == 200 {
             String::from_utf8(body).map_err(|err| err.to_string())
         } else {
-            Err(format!("{status}"))
+            Err(refusal(status, &body))
         }
     }
 }
@@ -158,7 +194,8 @@ fn dispatch(
     headers: &[(String, String)],
     body: &[u8],
 ) -> (u16, Vec<u8>) {
-    let (route, query) = path.split_once('?').unwrap_or((path, ""));
+    let Some(path) = decode_path(path) else { return (400, b"path".to_vec()) };
+    let (route, query) = path.split_once('?').unwrap_or((path.as_str(), ""));
     if route.starts_with("/chunks/") {
         let digest = route["/chunks/".len()..].to_string();
         return match method {

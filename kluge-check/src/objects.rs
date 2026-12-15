@@ -1,3 +1,4 @@
+use crate::cache::{decode_path, encode_path, refusal};
 use crate::chunk_digest;
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
@@ -56,25 +57,69 @@ impl ObjectClient {
     }
 
     pub fn put_object(&self, key: &str, bytes: &[u8]) -> Result<(), String> {
-        let (status, _, _) = exchange_body(&self.base, "PUT", &format!("/objects/{key}"), bytes)?;
+        let (status, _, body) = exchange_body(&self.base, "PUT", &format!("/objects/{}", encode_path(key)), bytes)?;
         if status == 200 {
             Ok(())
         } else {
-            Err(format!("{status}"))
+            Err(refusal(status, &body))
         }
     }
 
     pub fn get_object(&self, key: &str) -> Result<Vec<u8>, String> {
-        let (status, _, body) = exchange(&self.base, "GET", &format!("/objects/{key}"), b"")?;
+        let (status, _, body) = exchange(&self.base, "GET", &format!("/objects/{}", encode_path(key)), b"")?;
         if status == 200 {
             Ok(body)
         } else {
-            Err(format!("{status}"))
+            Err(refusal(status, &body))
         }
     }
 
+    /// Copy one object into `out` as it arrives. A checkpoint does not fit
+    /// in memory twice.
+    pub fn copy_object(&self, key: &str, out: &mut dyn Write) -> Result<u64, String> {
+        let host = self.base.trim_start_matches("http://");
+        let mut stream = std::net::TcpStream::connect(host).map_err(|err| err.to_string())?;
+        let request = format!(
+            "GET /objects/{} HTTP/1.1\r\nHost: {host}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            encode_path(key)
+        );
+        stream.write_all(request.as_bytes()).map_err(|err| err.to_string())?;
+        let mut head = Vec::new();
+        let mut early = Vec::new();
+        let mut tmp = [0u8; 8192];
+        while early.is_empty() && !head.ends_with(b"\r\n\r\n") {
+            let n = stream.read(&mut tmp).map_err(|err| err.to_string())?;
+            if n == 0 {
+                return Err("response".to_string());
+            }
+            head.extend_from_slice(&tmp[..n]);
+            if let Some(end) = head.windows(4).position(|mark| mark == b"\r\n\r\n") {
+                early = head.split_off(end + 4);
+            }
+        }
+        let head = String::from_utf8_lossy(&head).to_string();
+        let status: u16 = head.split_whitespace().nth(1).and_then(|word| word.parse().ok()).unwrap_or(0);
+        let length: u64 = head
+            .lines()
+            .filter_map(|line| line.split_once(':'))
+            .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+            .and_then(|(_, value)| value.trim().parse().ok())
+            .ok_or("content-length")?;
+        let mut body = early.as_slice().chain(stream).take(length);
+        if status != 200 {
+            let mut why = Vec::new();
+            let _ = body.read_to_end(&mut why);
+            return Err(refusal(status, &why));
+        }
+        let copied = std::io::copy(&mut body, out).map_err(|err| err.to_string())?;
+        if copied != length {
+            return Err(format!("{key}: {copied} of {length} bytes arrived"));
+        }
+        Ok(copied)
+    }
+
     pub fn head_object(&self, key: &str) -> Result<(u64, String), String> {
-        let (status, headers, _) = exchange(&self.base, "HEAD", &format!("/objects/{key}"), b"")?;
+        let (status, headers, _) = exchange(&self.base, "HEAD", &format!("/objects/{}", encode_path(key)), b"")?;
         if status != 200 {
             return Err(format!("{status}"));
         }
@@ -93,11 +138,11 @@ impl ObjectClient {
 
     pub fn list_objects_raw(&self, prefix: &str) -> Result<String, String> {
         let (status, _, body) =
-            exchange(&self.base, "GET", &format!("/objects?prefix={prefix}"), b"")?;
+            exchange(&self.base, "GET", &format!("/objects?prefix={}", encode_path(prefix)), b"")?;
         if status == 200 {
             String::from_utf8(body).map_err(|err| err.to_string())
         } else {
-            Err(format!("{status}"))
+            Err(refusal(status, &body))
         }
     }
 }
@@ -115,7 +160,8 @@ fn dispatch(
     path: &str,
     body: &[u8],
 ) -> (u16, Vec<String>, Vec<u8>) {
-    let (route, query) = path.split_once('?').unwrap_or((path, ""));
+    let Some(path) = decode_path(path) else { return (400, Vec::new(), Vec::new()) };
+    let (route, query) = path.split_once('?').unwrap_or((path.as_str(), ""));
     if route == "/objects" && method == "GET" {
         let prefix = query
             .split('&')

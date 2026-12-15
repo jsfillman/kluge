@@ -58,6 +58,12 @@ fn main() {
         if let Ok(memory) = std::env::var("KLUGE_TEAM_MEMORY") {
             state.cluster.site.memory = memory;
         }
+        if std::env::var("KLUGE_VOLUME_CACHE").as_deref() == Ok("team") {
+            let spill = std::env::var("KLUGE_VOLUME_SPILL").unwrap_or_else(|_| "1Gi".to_string());
+            let spill = kluge_controller::spill_bytes(&spill).expect("volume.spill");
+            let root = std::path::PathBuf::from(&state.context.fs.root);
+            state.store = Some(std::sync::Arc::new(kluge_controller::TeamStore::open(&root, spill)));
+        }
     }
     let webhook = std::env::var("KLUGE_WEBHOOK_LISTEN").unwrap_or_else(|_| "0.0.0.0:8443".to_string());
     open_tls(&webhook, &material, std::sync::Arc::clone(&handle.state)).expect("webhook");

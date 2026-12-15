@@ -4,7 +4,7 @@ Do the current ticket and stop. [AGENTS.md](../../AGENTS.md) is the process. The
 
 The current ticket is the first row that is `open` and whose dependencies are all `done`. `blocked-on-cluster` and `later` rows are never current. The statuses are defined in AGENTS.md.
 
-Applied to the rows below, that rule gives this order from here: E23-T1, E23-T2, E24-T1, E24-T2, E24-T10, E24-T3, E24-T11, E24-T4, E24-T12, E24-T5, E24-T13, E24-T15, E24-T6, E24-T7, E25-T5, E24-T8, E25-T1, E25-T2, E25-T6, E24-T17, E24-T9, E26-T1, E26-T2, E22-T4, E26-T3, E10-T3, E22-T3, E23-T3, E19-T7. E10-T3 and E19-T7 sit high on the board and wait on later rows. The reasoning is in [roadmap.md](../spec/roadmap.md) "The live build".
+Applied to the rows below, that rule gives this order from here: E23-T1, E23-T2, E24-T1, E24-T2, E24-T10, E24-T3, E24-T11, E24-T4, E24-T12, E24-T5, E24-T13, E24-T15, E24-T6, E24-T7, E25-T5, E24-T8, E25-T1, E25-T2, E25-T6, E24-T17, E24-T9, E26-T1, E26-T2, E22-T4, E26-T3, E10-T3, E22-T3, E23-T3, E19-T9, E19-T7. E10-T3 and E19-T7 sit high on the board and wait on later rows. The reasoning is in [roadmap.md](../spec/roadmap.md) "The live build".
 
 | Id | Status | Depends | Title |
 | --- | --- | --- | --- |
@@ -80,7 +80,8 @@ Applied to the rows below, that rule gives this order from here: E23-T1, E23-T2,
 | [E19-T5](E19-T5.md) | done | E19-T4, E17-T1 | `outputs` and `fetch` |
 | [E19-T6](E19-T6.md) | done | E19-T2 | The working directory |
 | [E19-T8](E19-T8.md) | done | E19-T4 | Drag and drop |
-| [E19-T7](E19-T7.md) | open | E19-T6, E22-T3 | Mount |
+| [E19-T7](E19-T7.md) | open | E19-T6, E19-T9, E22-T3 | Mount |
+| [E19-T9](E19-T9.md) | done | E19-T6, E23-T3 | The controller offers the team root |
 | [E20-T1](E20-T1.md) | later | E8-T3 | Borrow idle Slinky nodes |
 | [E20-T2](E20-T2.md) | later | E17-T1, E8-T3 | A failed machine is not a result |
 | [E20-T3](E20-T3.md) | later | E1-T6 | Arrays and dependencies |

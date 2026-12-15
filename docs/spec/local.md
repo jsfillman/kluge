@@ -51,7 +51,7 @@ The node containers do not see the Mac's filesystem, and a `hostPath` is a diffe
 
 `deploy/local/team-volume.yaml` is therefore a small NFSv4 server in the `kluge` namespace, backed by a `standard` volume on the control-plane node, and a `ReadWriteMany` PersistentVolume and claim named `team` that point at it. The VM's kernel has the NFS server built in. `team.root` is `/scratch/kluge`.
 
-This is the local cluster's shared filesystem and nothing more. It is not the cache or the object store of [storage](storage.md), and the laptop does not mount it. To look at the tree from the Mac, `kubectl exec` into the server pod.
+This is the local cluster's shared filesystem and nothing more. The laptop does not mount it. `volume.cache: team` in the local values lets the controller offer it as [storage](storage.md) "The team root as the store" says. To look at the tree from the Mac, `kubectl exec` into the server pod.
 
 ## Install
 
@@ -66,6 +66,8 @@ team:
   root: /scratch/kluge
   maxGpus: 8
   memory: 256Mi   # from E24-T3
+volume:
+  cache: team     # from E19-T9
 controller:
   image: kluge-controller:dev
   nodeSelector:

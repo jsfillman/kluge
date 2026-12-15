@@ -1,6 +1,9 @@
 use kluge_check::{AdmitView, Diagnostic, FsView, NodeFact, Spec};
 use std::io::{Read, Write};
 
+mod store;
+pub use store::{spill_bytes, TeamStore};
+
 pub struct Run {
     pub spec: Spec,
     pub view: AdmitView,
@@ -99,6 +102,8 @@ pub struct State {
     pub runs: Vec<StoredRun>,
     pub cluster: MemoryCluster,
     pub apiserver: Option<String>,
+    /// The team root offered to the laptop. None when `volume.cache` is empty.
+    pub store: Option<std::sync::Arc<TeamStore>>,
 }
 
 pub struct Handle {
@@ -469,6 +474,7 @@ pub fn open_on(bind: &str, context: Run) -> std::io::Result<Handle> {
         runs: Vec::new(),
         cluster: MemoryCluster::default(),
         apiserver: None,
+        store: None,
     }));
     let shared = std::sync::Arc::clone(&state);
     std::thread::spawn(move || {
@@ -476,19 +482,7 @@ pub fn open_on(bind: &str, context: Run) -> std::io::Result<Handle> {
             if let Ok(mut stream) = stream {
                 let shared = std::sync::Arc::clone(&shared);
                 let _ = std::thread::spawn(move || {
-                    if let Some((method, path, body)) = read_http(&mut stream) {
-                        let (status, response) = dispatch(&method, &path, &body, &shared);
-                        let reason = match status {
-                            200 => "OK",
-                            404 => "Not Found",
-                            _ => "Bad Request",
-                        };
-                        let raw = format!(
-                            "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",
-                            response.len()
-                        );
-                        let _ = std::io::Write::write_all(&mut stream, raw.as_bytes());
-                    }
+                    answer(&mut stream, &shared);
                 });
             }
         }
@@ -751,6 +745,10 @@ fn post_run(body: &str, state: &mut State) -> (u16, String) {
 }
 
 fn push_run(state: &mut State, spec: &Spec, yaml: String, explain: String) {
+    if let Some(store) = &state.store {
+        let name = spec.name.as_deref().unwrap_or("kluge");
+        store.remember(name, spec.dir.as_deref(), spec.into.as_deref());
+    }
     let per = spec.on.as_ref().map(|shape| shape.count).unwrap_or(0);
     state.runs.push(StoredRun {
         name: spec.name.clone().unwrap_or_else(|| "kluge".to_string()),
@@ -965,11 +963,79 @@ fn resolve_text(text: &str) -> Result<Spec, Vec<kluge_check::Diagnostic>> {
         .ok_or(diagnostics)
 }
 
-fn read_http(stream: &mut std::net::TcpStream) -> Option<(String, String, String)> {
-    stream
-        .set_read_timeout(Some(std::time::Duration::from_secs(2)))
-        .ok()?;
-    read_message(stream)
+/// One request. The storage paths carry files, so their bodies are bytes
+/// and are streamed, and they do not hold the state while they copy.
+fn answer(stream: &mut std::net::TcpStream, state: &std::sync::Mutex<State>) {
+    use std::io::Write as _;
+    let Some((head, early)) = read_head(stream) else { return };
+    let mut parts = head.lines().next().unwrap_or("").split_whitespace();
+    let method = parts.next().unwrap_or("").to_string();
+    let path = parts.next().unwrap_or("").to_string();
+    let Ok(rest) = stream.try_clone() else { return };
+    let mut body = store::Incoming {
+        early: std::io::Cursor::new(early),
+        rest,
+        left: content_length(&head) as u64,
+    };
+    let store = state.lock().expect("api state").store.clone();
+    let reply = match store {
+        Some(store) if TeamStore::routes(&path) => {
+            let range = head.lines().find_map(|line| {
+                let (name, value) = line.split_once(':')?;
+                name.eq_ignore_ascii_case("content-range").then(|| value.trim().to_string())
+            });
+            let reply = store.handle(&method, &path, range.as_deref(), &mut body);
+            // A refusal can come before the body is read. Closing on unread
+            // bytes resets the connection and the client loses the answer.
+            let _ = std::io::copy(&mut (&mut body).take(1 << 20), &mut std::io::sink());
+            reply
+        }
+        _ => {
+            let mut raw = Vec::new();
+            let _ = body.read_to_end(&mut raw);
+            let (status, text) = dispatch(&method, &path, &String::from_utf8_lossy(&raw), state);
+            store::Reply { status, headers: Vec::new(), body: store::Body::Bytes(text.into_bytes()) }
+        }
+    };
+    let reason = match reply.status {
+        200 => "OK",
+        404 => "Not Found",
+        _ => "Bad Request",
+    };
+    let length = match &reply.body {
+        store::Body::Bytes(bytes) => bytes.len() as u64,
+        store::Body::File(_, size) => *size,
+    };
+    let mut head = format!("HTTP/1.1 {} {reason}\r\nContent-Type: application/json\r\n", reply.status);
+    for header in &reply.headers {
+        head.push_str(header);
+        head.push_str("\r\n");
+    }
+    head.push_str(&format!("Content-Length: {length}\r\nConnection: close\r\n\r\n"));
+    if stream.write_all(head.as_bytes()).is_err() {
+        return;
+    }
+    let _ = match reply.body {
+        store::Body::Bytes(bytes) => stream.write_all(&bytes),
+        store::Body::File(file, size) => std::io::copy(&mut file.take(size), stream).map(|_| ()),
+    };
+}
+
+/// The head of a request, and the bytes of the body read along with it.
+fn read_head(stream: &mut impl Read) -> Option<(String, Vec<u8>)> {
+    let mut buf = Vec::new();
+    let mut tmp = [0u8; 8192];
+    loop {
+        let n = stream.read(&mut tmp).ok()?;
+        if n == 0 || buf.len() > 1 << 20 {
+            return None;
+        }
+        buf.extend_from_slice(&tmp[..n]);
+        if let Some(end) = buf.windows(4).position(|window| window == b"\r\n\r\n") {
+            let early = buf.split_off(end + 4);
+            return Some((String::from_utf8_lossy(&buf).to_string(), early));
+        }
+    }
 }
 
 fn read_message(stream: &mut impl Read) -> Option<(String, String, String)> {

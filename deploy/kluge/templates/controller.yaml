@@ -50,6 +50,10 @@ spec:
               value: {{ .Values.team.maxWall | quote }}
             - name: KLUGE_TEAM_MAX_GPUS
               value: {{ .Values.team.maxGpus | quote }}
+            - name: KLUGE_VOLUME_CACHE
+              value: {{ .Values.volume.cache | quote }}
+            - name: KLUGE_VOLUME_SPILL
+              value: {{ .Values.volume.spill | quote }}
             - name: KLUGE_TEAMS
               value: {{ join "," .Values.team.names | quote }}
             - name: KLUGE_IMAGE_ALLOW

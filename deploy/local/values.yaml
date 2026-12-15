@@ -5,6 +5,8 @@ team:
   root: /scratch/kluge
   maxGpus: 8
   memory: 256Mi
+volume:
+  cache: team
 controller:
   image: kluge-controller:dev
   nodeSelector:

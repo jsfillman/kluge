@@ -29,6 +29,7 @@ fn state(base: String) -> State {
         runs: Vec::new(),
         cluster: kluge_controller::MemoryCluster::default(),
         apiserver: Some(base),
+        store: None,
     }
 }
 

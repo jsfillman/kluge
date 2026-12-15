@@ -465,6 +465,8 @@ fn main_buffered(args: &[String], api: Option<&str>) -> (i32, String) {
 pub struct SyncReport {
     pub downloaded: usize,
     pub uploaded: usize,
+    /// Files that changed on both sides. Neither side was written.
+    pub conflicts: Vec<String>,
 }
 
 pub fn materialize(
@@ -476,61 +478,105 @@ pub fn materialize(
     std::fs::create_dir_all(local).map_err(|err| err.to_string())?;
     let client = kluge_check::CacheClient::new(base);
     let records = client.list_files("")?;
-    let mut downloaded = 0;
+    // The digest each file had on both sides when this last ran. It says
+    // which side changed since.
+    let memory = local.join("synced.json");
+    let mut synced: std::collections::BTreeMap<String, String> = std::fs::read_to_string(&memory)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    let mut report = SyncReport { downloaded: 0, uploaded: 0, conflicts: Vec::new() };
     for file in &records {
         let dest = dir.join(&file.path);
+        if !std::path::Path::new(&file.path)
+            .components()
+            .all(|part| matches!(part, std::path::Component::Normal(_)))
+        {
+            return Err(format!("{} is not a path under the team root", file.path));
+        }
         if dest.is_file() {
-            let current = std::fs::read(&dest).map_err(|err| err.to_string())?;
-            if kluge_check::chunk_digest(&current) != file.digest {
+            let current = kluge_check::chunk_digest(&std::fs::read(&dest).map_err(|err| err.to_string())?);
+            if current == file.digest {
+                synced.insert(file.path.clone(), current);
                 continue;
+            }
+            match synced.get(&file.path) {
+                // Only the laptop changed. It is written back below.
+                Some(last) if *last == file.digest => continue,
+                // Only the cluster changed.
+                Some(last) if *last == current => {}
+                _ => {
+                    report.conflicts.push(file.path.clone());
+                    continue;
+                }
             }
         }
         let cached = local.join(&file.digest);
         if !cached.is_file() {
             let bytes = client.get_chunk(&file.digest)?;
             std::fs::write(&cached, &bytes).map_err(|err| err.to_string())?;
-            downloaded += 1;
+            report.downloaded += 1;
         }
-        if !dest.is_file() {
-            if let Some(parent) = dest.parent() {
-                if !parent.as_os_str().is_empty() {
-                    std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
-                }
-            }
-            let bytes = std::fs::read(&cached).map_err(|err| err.to_string())?;
-            std::fs::write(&dest, bytes).map_err(|err| err.to_string())?;
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
         }
+        std::fs::copy(&cached, &dest).map_err(|err| err.to_string())?;
+        #[cfg(unix)]
+        if let Ok(mode) = u32::from_str_radix(&file.mode, 8) {
+            use std::os::unix::fs::PermissionsExt;
+            // The laptop's owner can always change the laptop's copy.
+            let mode = std::fs::Permissions::from_mode(mode & 0o777 | 0o600);
+            std::fs::set_permissions(&dest, mode).map_err(|err| err.to_string())?;
+        }
+        synced.insert(file.path.clone(), file.digest.clone());
     }
+    // An object moves only by `kluge fetch`. A fetched copy is not written
+    // back over one the run may have replaced.
+    let objects = match kluge_check::ObjectClient::new(base).list_objects("") {
+        Ok(objects) => objects,
+        // A cache with no object store beside it.
+        Err(err) if err.starts_with("404") => Vec::new(),
+        Err(err) => return Err(err),
+    };
     let mut found = Vec::new();
     walk_files(dir, &mut found)?;
-    let mut uploaded = 0;
     for path in found {
         let rel = path
             .strip_prefix(dir)
             .map_err(|err| err.to_string())?
             .to_string_lossy()
             .replace('\\', "/");
+        if report.conflicts.contains(&rel) || objects.iter().any(|object| object.key == rel) {
+            continue;
+        }
         let bytes = std::fs::read(&path).map_err(|err| err.to_string())?;
         let digest = kluge_check::chunk_digest(&bytes);
-        if records
-            .iter()
-            .any(|file| file.path == rel && file.digest == digest)
-        {
+        let record = records.iter().find(|file| file.path == rel);
+        if record.is_some_and(|file| file.digest == digest) {
             continue;
         }
         client.put_chunk(&digest, &bytes)?;
-        let mode = records
-            .iter()
-            .find(|file| file.path == rel)
-            .map(|file| file.mode.as_str())
-            .unwrap_or("644");
-        client.put_file(&rel, &digest, bytes.len() as u64, mode)?;
-        uploaded += 1;
+        let mode = record.map(|file| file.mode.clone()).unwrap_or_else(|| mode_of(&path));
+        client.put_file(&rel, &digest, bytes.len() as u64, &mode)?;
+        synced.insert(rel, digest);
+        report.uploaded += 1;
     }
-    Ok(SyncReport {
-        downloaded,
-        uploaded,
-    })
+    let text = serde_json::to_string(&synced).map_err(|err| err.to_string())?;
+    std::fs::write(&memory, text).map_err(|err| err.to_string())?;
+    Ok(report)
+}
+
+/// `755` for a file its owner can run, and `644` for any other.
+fn mode_of(path: &std::path::Path) -> String {
+    #[cfg(unix)]
+    if let Ok(meta) = std::fs::metadata(path) {
+        use std::os::unix::fs::PermissionsExt;
+        if meta.permissions().mode() & 0o100 != 0 {
+            return "755".to_string();
+        }
+    }
+    let _ = path;
+    "644".to_string()
 }
 
 fn walk_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) -> Result<(), String> {
@@ -671,7 +717,16 @@ fn files_command(args: &[String], api: Option<&str>) -> (i32, String) {
     };
     let dir = std::path::Path::new(dir);
     match materialize(dir, &dir.join(".kluge").join("chunks"), base) {
-        Ok(_) => (0, dir.display().to_string()),
+        Ok(report) if report.conflicts.is_empty() => (0, dir.display().to_string()),
+        Ok(report) => {
+            let mut lines: Vec<String> = report
+                .conflicts
+                .iter()
+                .map(|path| format!("{path} changed here and on the cluster. Neither copy was written."))
+                .collect();
+            lines.push(dir.display().to_string());
+            (1, lines.join("\n"))
+        }
         Err(err) => (1, err),
     }
 }
@@ -713,19 +768,25 @@ fn fetch_command(args: &[String], api: Option<&str>) -> (i32, String) {
     let Some(path) = args.get(3) else {
         return (1, "fetch needs a path".to_string());
     };
-    match api_text(base, "GET", &format!("/objects/{path}"), "") {
-        (0, body) => {
-            if let Some(parent) = std::path::Path::new(path).parent() {
-                if !parent.as_os_str().is_empty() {
-                    let _ = std::fs::create_dir_all(parent);
-                }
-            }
-            if let Err(err) = std::fs::write(path, body.as_bytes()) {
-                return (1, err.to_string());
-            }
-            (0, path.clone())
+    let dest = std::path::Path::new(path);
+    if let Some(parent) = dest.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+        if let Err(err) = std::fs::create_dir_all(parent) {
+            return (1, err.to_string());
         }
-        other => other,
+    }
+    // Beside the file until it is whole, so a fetch that stops leaves no
+    // half of a checkpoint under its name.
+    let part = std::path::PathBuf::from(format!("{path}.part"));
+    let copied = std::fs::File::create(&part)
+        .map_err(|err| err.to_string())
+        .and_then(|mut file| kluge_check::ObjectClient::new(base).copy_object(path, &mut file))
+        .and_then(|_| std::fs::rename(&part, dest).map_err(|err| err.to_string()));
+    match copied {
+        Ok(()) => (0, path.clone()),
+        Err(err) => {
+            let _ = std::fs::remove_file(&part);
+            (1, err)
+        }
     }
 }
 

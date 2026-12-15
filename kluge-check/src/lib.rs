@@ -3,7 +3,7 @@ mod gesture;
 mod objects;
 mod publish;
 mod queue;
-pub use cache::{chunk_digest, serve_chunks, CacheClient, FileMeta};
+pub use cache::{chunk_digest, decode_path, encode_path, serve_chunks, CacheClient, FileMeta};
 pub use gesture::{gesture, gesture_out};
 pub use objects::{serve_objects, ObjectClient, ObjectMeta};
 pub use publish::{publish, ManifestEntry};

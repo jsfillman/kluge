@@ -77,3 +77,19 @@ fn outputs_lists_one_run_and_fetch_writes_one_object() {
     assert_ne!(code, 0, "{out}");
     let _ = std::fs::remove_dir_all(dest);
 }
+
+/// E19-T9: an object is bytes, not text.
+#[test]
+fn fetch_writes_a_binary_object_whole() {
+    let base = kluge_check::serve_objects();
+    let bytes: Vec<u8> = (0..=255u8).cycle().take(5000).collect();
+    let dest = std::env::temp_dir().join(format!("kluge fetch bin {}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dest);
+    std::fs::create_dir_all(&dest).unwrap();
+    let path = dest.join("model 1.pt").display().to_string();
+    kluge_check::ObjectClient::new(&base).put_object(&path, &bytes).unwrap();
+    let (code, out) = main_with(&args(&["kluge", "fetch", "sample", &path]), Some(&base));
+    assert_eq!(code, 0, "{out}");
+    assert!(std::fs::read(&path).unwrap() == bytes, "the bytes differ");
+    let _ = std::fs::remove_dir_all(dest);
+}

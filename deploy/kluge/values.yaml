@@ -7,6 +7,10 @@ team:
   memory: 16Gi
   maxWall: 8h
   maxGpus: 8
+volume:
+  # `team` offers the team root to the laptop. Empty offers nothing.
+  cache: ""
+  spill: 1Gi
 image:
   allow: []
   requireDigest: false
