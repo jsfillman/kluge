@@ -92,7 +92,7 @@ Applied to the rows below, that rule gives this order from here: E23-T1, E23-T2,
 | [E22-T1](E22-T1.md) | done | E21-T1, E17-T1 | Load and estimates |
 | [E22-T2](E22-T2.md) | done | E22-T1 | Web page |
 | [E22-T3](E22-T3.md) | open | E22-T2, E10-T3 | Desktop shell |
-| [E23-T1](E23-T1.md) | open | E7-T1 | Local cluster |
+| [E23-T1](E23-T1.md) | done | E7-T1 | Local cluster |
 | [E23-T2](E23-T2.md) | open | E23-T1 | Controller image |
 | [E24-T1](E24-T1.md) | open | E23-T2, E16-T2 | Read a real response |
 | [E24-T2](E24-T2.md) | open | E24-T1 | Reach the API server |

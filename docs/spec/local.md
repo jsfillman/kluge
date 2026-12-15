@@ -88,7 +88,7 @@ Kubernetes is whatever Docker Desktop 4.47.0 provisions, v1.31.1. `deploy/local/
 - Kueue is the newest release that supports Kubernetes 1.31 and serves `kueue.x-k8s.io/v1beta1`.
 - JobSet is the newest release that supports Kubernetes 1.31 and serves `jobset.x-k8s.io/v1alpha2`.
 
-The proof for E23-T1 records both. A change to either is a change to that file and a new run of the E24-T9 transcript.
+Today they are Kueue v0.13.10 and JobSet v0.8.2. The proof for E23-T1 records how they were chosen. A change to either is a change to that file and a new run of the E24-T9 transcript.
 
 ## What this cluster proves, and what it does not
 
