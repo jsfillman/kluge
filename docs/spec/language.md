@@ -149,6 +149,8 @@ GPU types and run names use the same prefix rule.
 
 `kluge run` submits, prints the run name and the resolved sentence, and streams logs. Ctrl-C stops the stream. The job keeps running.
 
+The stream is a poll. Once a second the CLI reads the run's state and its whole log, and prints the part of the log it has not printed yet. It returns when the run is `succeeded`, `failed`, or `cancelled`, or is not in the list. A run that is waiting for capacity keeps the stream open. Ctrl-C ends the stream within a second and sends no cancel. `kluge logs NAME` is one read.
+
 `kluge status` with no name prints a table. `kluge status NAME` prints one run. `kluge watch` is the TUI over the same information: name, state, GPUs, age, and one line of why a run is waiting. `q` detaches the view.
 
 ## Menu bar

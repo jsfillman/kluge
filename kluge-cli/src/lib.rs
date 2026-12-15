@@ -257,7 +257,79 @@ pub fn install_completion(home: &std::path::Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Where a command's output goes, and how its log stream is paced and stopped.
+pub struct Stream<'a> {
+    pub out: &'a mut dyn std::io::Write,
+    pub stop: &'a dyn Fn() -> bool,
+    pub pause: std::time::Duration,
+}
+
+pub fn main_stream(args: &[String], api: Option<&str>, stream: &mut Stream) -> i32 {
+    let verb = args.get(1).map(String::as_str).unwrap_or("");
+    let (code, text, submitted) = match api {
+        Some(base) if matches!(match_verb(verb), Match::One("run")) => {
+            let (code, text, name) = submit_api(args, base);
+            (code, text, name.map(|name| (base, name)))
+        }
+        _ => {
+            let (code, text) = main_buffered(args, api);
+            (code, text, None)
+        }
+    };
+    let _ = stream.out.write_all(text.as_bytes());
+    if let Some((base, name)) = submitted {
+        stream_run(base, &name, stream);
+    }
+    code
+}
+
+/// The poll the spec describes: the state, then the whole log, and print
+/// what is new. Ends with the run, or on a stop.
+fn stream_run(base: &str, name: &str, stream: &mut Stream) {
+    let mut printed = 0;
+    loop {
+        let state = match api_text(base, "GET", "/runs", "") {
+            (0, body) => serde_json::from_str::<Vec<serde_json::Value>>(&body)
+                .ok()
+                .and_then(|rows| {
+                    rows.iter()
+                        .find(|row| row.get("name").and_then(|item| item.as_str()) == Some(name))
+                        .and_then(|row| row.get("state").and_then(|item| item.as_str()))
+                        .map(str::to_string)
+                }),
+            _ => None,
+        };
+        let log = match api_text(base, "GET", &format!("/runs/{name}/logs"), "") {
+            (0, log) => log,
+            _ => String::new(),
+        };
+        let fresh = log.get(printed..).unwrap_or(&log);
+        let _ = stream.out.write_all(fresh.as_bytes());
+        let _ = stream.out.flush();
+        printed = log.len();
+        let live = matches!(state.as_deref(), Some("pending") | Some("running"));
+        if !live || (stream.stop)() {
+            return;
+        }
+        std::thread::sleep(stream.pause);
+    }
+}
+
 pub fn main_with(args: &[String], api: Option<&str>) -> (i32, String) {
+    let mut out = Vec::new();
+    let code = main_stream(
+        args,
+        api,
+        &mut Stream {
+            out: &mut out,
+            stop: &|| false,
+            pause: std::time::Duration::ZERO,
+        },
+    );
+    (code, String::from_utf8_lossy(&out).to_string())
+}
+
+fn main_buffered(args: &[String], api: Option<&str>) -> (i32, String) {
     if args.get(1).map(String::as_str) == Some("menu") {
         return menu_command(args);
     }
@@ -496,7 +568,10 @@ fn menu_command(args: &[String]) -> (i32, String) {
 fn main_api(args: &[String], base: &str) -> (i32, String) {
     let verb = args.get(1).map(String::as_str).unwrap_or("");
     match match_verb(verb) {
-        Match::One("run") => submit_api(args, base),
+        Match::One("run") => {
+            let (code, text, _) = submit_api(args, base);
+            (code, text)
+        }
         Match::One("status") => match api_text(base, "GET", "/runs", "") {
             (0, body) => status_from_body(&body, args.get(2).map(String::as_str)),
             other => other,
@@ -546,19 +621,20 @@ fn main_api(args: &[String], base: &str) -> (i32, String) {
     }
 }
 
-fn submit_api(args: &[String], base: &str) -> (i32, String) {
+/// Submit, and answer with the exit code, the text, and the run's name.
+fn submit_api(args: &[String], base: &str) -> (i32, String, Option<String>) {
     let local = local_diagnostics(args);
     if local
         .iter()
         .any(|item| item.severity == kluge_check::Severity::Error)
     {
-        return (1, local.iter().map(kluge_check::render).collect());
+        return (1, local.iter().map(kluge_check::render).collect(), None);
     }
     let owned: Vec<(String, String)> = std::env::vars().collect();
     let pairs: Vec<(&str, &str)> = owned.iter().map(|(key, value)| (key.as_str(), value.as_str())).collect();
     let spec = match submit_spec(args, &pairs) {
         Ok(spec) => spec,
-        Err(err) => return (1, err),
+        Err(err) => return (1, err, None),
     };
     let body = serde_json::to_string(&spec).unwrap_or_else(|_| "{}".to_string());
     match api_call(base, "POST", "/runs", &body) {
@@ -572,27 +648,10 @@ fn submit_api(args: &[String], base: &str) -> (i32, String) {
                     run_name = Some(name.to_string());
                 }
             }
-            if let Some(run_name) = run_name {
-                let path = format!("/runs/{run_name}/logs");
-                let host = base.to_string();
-                let mut follow = LogFollow {
-                    stop: false,
-                    cancelled: false,
-                };
-                let logged = follow_log(
-                    &mut |_| match api_text(&host, "GET", &path, "") {
-                        (0, chunk) if !chunk.is_empty() => Some(chunk),
-                        _ => None,
-                    },
-                    &mut follow,
-                );
-                let _ = follow.cancelled;
-                out.push_str(&logged);
-            }
-            (0, out)
+            (0, out, run_name)
         }
-        Ok((_status, response)) => (1, response),
-        Err(err) => (1, err),
+        Ok((_status, response)) => (1, response, None),
+        Err(err) => (1, err, None),
     }
 }
 
