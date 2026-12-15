@@ -38,6 +38,7 @@ The work through E22 was done with no cluster and no display. These were decided
 - **The chart does not create storage.** The admin supplies the claim. The local cluster's nodes cannot see the Mac's files, so its claim is a small in-cluster NFS export. That is the local shared filesystem only. NFS is still not a laptop backend, as [storage](storage.md) says.
 - **The Mac app is `swiftc` and a shell script.** No Xcode project. It stays a view. It is built after the live path so that it shows a live run.
 - **The mount is macFUSE, for now.** The owner approved it. It is the last ticket in the order, read-only, and a File Provider extension can replace it later.
+- **A run with no `on` is refused.** The controller answers `pool.shape`. The owner chose that over a CPU-only run on the reserved pool.
 - **No authentication on the Kluge API yet.** It is reached by port-forward. This is a known gap with a ticket, not a decision that it is acceptable in production.
 
 ## Language

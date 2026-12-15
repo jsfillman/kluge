@@ -8,7 +8,7 @@ This is also the security boundary. The checks are worthless if a researcher can
 
 1. The CLI parses the sentence. Syntax, unknown phrases, ambiguous prefixes, duplicate phrases, a missing `run`, a missing local script, and a duration it cannot read are local errors. The cluster is not contacted.
 2. If those pass, the CLI sends the normalized spec to the controller's check endpoint, including on `--dry-run`.
-3. The controller repeats the invariants and adds the checks that need cluster state.
+3. The controller repeats the invariants and adds the checks that need cluster state. The invariants are the local errors that need none of the researcher's files: a missing `run`, a missing `for`, a duration it cannot read, and the parse errors. The code and the message are the CLI's. The webhook, `POST /check`, and `POST /runs` all repeat them.
 4. Any error blocks submit. A warning is printed and the submit continues. `--strict` turns warnings into errors.
 5. A queue wait is a note, not an error. "4 of 8 machines are free" still submits. "32 GPUs were requested and the pool has 16" does not. A busy cluster is not a defect. An impossible shape is.
 
@@ -67,6 +67,7 @@ The same object is the JSON form:
 | Unknown `#SBATCH` directive | error, quote the line, no `auto` |
 | Missing `for`, and the `Klugefile` has one | resolve from the file, no error |
 | Missing `for`, and nothing else sets it | error. Do not invent a duration |
+| Missing `on` | error from the controller, `pool.shape`. Do not invent a shape |
 | Two GPU types share the typed prefix | error listing both. No `auto` |
 | `into ../other` or a `dir` outside the team's root | error. No `auto` |
 | Image tag `:latest`, admin has not required digests | warning |
@@ -94,7 +95,7 @@ The controller knows the pool. It repeats anything that must hold even if the cl
 
 **Ceilings.** `for` is at most the team's wall-time limit (`time.ceiling`). `on` does not exceed the GPUs on one machine of that type. `across` times that count does not exceed the team's quota or the number of machines of that type in the reserved pool (`pool.capacity`). `name` matches `^[a-z][a-z0-9-]{0,62}$`.
 
-**Machines.** The GPU type exists on the reserved pool. The count matches a real machine. Enough healthy nodes exist for an eventual admit. Health here means the node is untainted except for the Kluge taint, is not cordoned, and reports the GPUs as allocatable. A shortfall against free nodes is a note. A shortfall against existing nodes is `pool.shape` or `pool.capacity`.
+**Machines.** The sentence has an `on`. The reserved pool is GPU machines and the queue counts GPUs, so a run with no `on` is `pool.shape` with the message `on is missing`. It is not a CPU run. The GPU type exists on the reserved pool. The count matches a real machine. Enough healthy nodes exist for an eventual admit. Health here means the node is untainted except for the Kluge taint, is not cordoned, and reports the GPUs as allocatable. A shortfall against free nodes is a note. A shortfall against existing nodes is `pool.shape` or `pool.capacity`.
 
 The controller reads that pool from the API's node list and pod list. A node is in the pool only when it has taint `kluge.dev/pool=reserved:NoSchedule`, label `kluge.dev/gpu=<type>`, and a non-zero `status.allocatable["nvidia.com/gpu"]`. It is healthy when it is not cordoned and it has no other taint. It is free when it is healthy and no Pending or Running pod on that node requests `nvidia.com/gpu`. Every other node is ignored. `nodes_from` turns those two JSON lists into the `NodeFact` values the checks already use. An empty list is what the process starts with, and a GPU sentence against it is `pool.type`.
 

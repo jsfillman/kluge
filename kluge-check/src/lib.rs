@@ -451,7 +451,7 @@ pub fn resolve_gpu_prefix(shape: &GpuShape, kinds: &[String]) -> Result<GpuShape
 
 pub fn check_pool(spec: &Spec, nodes: &[NodeFact], quota: u32) -> Vec<Diagnostic> {
     let Some(requested) = spec.on.as_ref() else {
-        return Vec::new();
+        return vec![plain(Code::PoolShape, "on is missing", 1, "on")];
     };
     let mut kinds = Vec::new();
     for node in nodes {
@@ -1216,21 +1216,56 @@ fn suggestion_diag(
 }
 
 pub fn check_local_layers(klugefile: &str, file: &str, cli: &str) -> Vec<Diagnostic> {
+    let (mut diagnostics, spec) = check_layers(klugefile, file, cli);
+    if let Some(spec) = spec {
+        if spec.run.len() == 1
+            && is_local_script(&spec.run[0])
+            && !std::path::Path::new(&spec.run[0]).is_file()
+        {
+            diagnostics.push(plain(
+                Code::ParseRun,
+                "local script does not exist",
+                1,
+                spec.run[0].clone(),
+            ));
+        }
+    }
+    diagnostics
+}
+
+/// The local errors that need none of the researcher's files.
+pub fn check_invariants(text: &str) -> Vec<Diagnostic> {
+    check_layers("", "", text).0
+}
+
+/// The same invariants over a spec that arrived already resolved.
+pub fn check_spec(spec: &Spec) -> Vec<Diagnostic> {
+    let mut diagnostics = Vec::new();
+    if spec.run.is_empty() {
+        diagnostics.push(plain(Code::ParseRun, "run is missing", 1, "run"));
+    }
+    if spec.duration.is_none() {
+        diagnostics.push(plain(Code::ParseDuration, "for is missing", 1, "for"));
+    }
+    diagnostics
+}
+
+fn check_layers(klugefile: &str, file: &str, cli: &str) -> (Vec<Diagnostic>, Option<Spec>) {
     let mut diagnostics = Vec::new();
     let base = match lex_layer(klugefile, &mut diagnostics) {
         Some(phrases) => phrases,
-        None => return diagnostics,
+        None => return (diagnostics, None),
     };
     let file_phrases = match lex_layer(file, &mut diagnostics) {
         Some(phrases) => phrases,
-        None => return diagnostics,
+        None => return (diagnostics, None),
     };
     let cli_phrases = match lex_layer(cli, &mut diagnostics) {
         Some(phrases) => phrases,
-        None => return diagnostics,
+        None => return (diagnostics, None),
     };
     if !diagnostics.is_empty() {
-        return diagnostics;
+        return (diagnostics, None);
     }
     match resolve(&base, &file_phrases, &cli_phrases) {
         Err(ResolveError::MissingRun) => {
@@ -1243,23 +1278,11 @@ pub fn check_local_layers(klugefile: &str, file: &str, cli: &str) -> Vec<Diagnos
             diagnostics.push(plain(Code::ParseUnknown, "value is not valid", 1, phrase))
         }
         Ok(spec) => {
-            if spec.duration.is_none() {
-                diagnostics.push(plain(Code::ParseDuration, "for is missing", 1, "for"));
-            }
-            if spec.run.len() == 1
-                && is_local_script(&spec.run[0])
-                && !std::path::Path::new(&spec.run[0]).is_file()
-            {
-                diagnostics.push(plain(
-                    Code::ParseRun,
-                    "local script does not exist",
-                    1,
-                    spec.run[0].clone(),
-                ));
-            }
+            diagnostics.extend(check_spec(&spec));
+            return (diagnostics, Some(spec));
         }
     }
-    diagnostics
+    (diagnostics, None)
 }
 
 pub fn check_local_sbatch(text: &str) -> Vec<Diagnostic> {

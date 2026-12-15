@@ -26,13 +26,14 @@ pub fn handle_check(method: &str, body: &str, run: &Run) -> (u16, String) {
     let Some(text) = value.get("text").and_then(|item| item.as_str()) else {
         return (400, "not a spec".to_string());
     };
-    let phrases = match kluge_check::lex(text) {
-        Ok(phrases) => phrases,
-        Err(_) => return (400, "not a spec".to_string()),
-    };
-    let spec = match kluge_check::resolve(&[], &phrases, &[]) {
+    let spec = match resolve_text(text) {
         Ok(spec) => spec,
-        Err(_) => return (400, "not a spec".to_string()),
+        Err(diagnostics) => {
+            return (
+                200,
+                serde_json::to_string(&diagnostics).unwrap_or_else(|_| "[]".to_string()),
+            )
+        }
     };
     let mut checked = Run {
         spec,
@@ -658,12 +659,9 @@ fn admit_review(body: &str, context: &Run) -> (u16, String) {
 }
 
 fn decide_text(text: &str, context: &Run) -> Admission {
-    let spec = match kluge_check::lex(text) {
-        Ok(phrases) => match kluge_check::resolve(&[], &phrases, &[]) {
-            Ok(spec) => spec,
-            Err(_) => return refused("parse.run"),
-        },
-        Err(_) => return refused("parse.run"),
+    let spec = match resolve_text(text) {
+        Ok(spec) => spec,
+        Err(diagnostics) => return decision_of(diagnostics),
     };
     admit(&Run {
         spec,
@@ -674,12 +672,16 @@ fn decide_text(text: &str, context: &Run) -> Admission {
     })
 }
 
-fn refused(message: &str) -> Admission {
-    Admission {
-        accepted: false,
-        diagnostics: Vec::new(),
-        summary: message.to_string(),
+/// The sentence as a spec, or the CLI's own diagnostics for why it is not one.
+fn resolve_text(text: &str) -> Result<Spec, Vec<kluge_check::Diagnostic>> {
+    let diagnostics = kluge_check::check_invariants(text);
+    if !diagnostics.is_empty() {
+        return Err(diagnostics);
     }
+    kluge_check::lex(text)
+        .ok()
+        .and_then(|phrases| kluge_check::resolve(&[], &phrases, &[]).ok())
+        .ok_or(diagnostics)
 }
 
 fn read_http(stream: &mut std::net::TcpStream) -> Option<(String, String, String)> {
@@ -743,7 +745,7 @@ pub fn team_quota(raw: Option<&str>) -> u32 {
 }
 
 pub fn admit(run: &Run) -> Admission {
-    let mut diagnostics = Vec::new();
+    let mut diagnostics = kluge_check::check_spec(&run.spec);
     diagnostics.extend(kluge_check::check_pool(&run.spec, &run.nodes, run.quota));
     if run.fs.existing.is_empty() {
         // No list was given: the team root is mounted, so stat it.
@@ -758,6 +760,10 @@ pub fn admit(run: &Run) -> Admission {
         diagnostics.extend(kluge_check::check_paths(&run.spec, &run.fs));
     }
     diagnostics.extend(kluge_check::check_admit(&run.spec, &run.view));
+    decision_of(diagnostics)
+}
+
+fn decision_of(diagnostics: Vec<kluge_check::Diagnostic>) -> Admission {
     let errors: Vec<_> = diagnostics
         .iter()
         .filter(|item| item.severity == kluge_check::Severity::Error)
