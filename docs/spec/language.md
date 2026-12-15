@@ -163,7 +163,7 @@ The menu is the screen from the view model: status rows, the selected run's expl
 - Under the selected row, the menu shows the explain line and then each output file name.
 - Choosing a row only changes the selection.
 
-`kluge menu` with no screen prints `kluge 0`. `kluge menu --screen FILE` reads the view-model JSON and prints the menu. The macOS status item uses that text: the first line is the menu-bar title, and each following line is an item. Opening the item does not change a run. A screenshot of that item on a Mac is what closes E10-T3. Building the shell does not.
+`kluge menu` with no screen prints `kluge 0`. `kluge menu --screen FILE` reads the view-model JSON and prints the menu. The macOS status item uses that text: the first line is the menu-bar title, and each following line is an item. Opening the item does not change a run. The shell around it is in [desktop](desktop.md). A screenshot of that item on a Mac is what closes E10-T3. Building the shell does not.
 
 `kluge debug train.py` is `run` rewritten to `on 1 <type> across 1`, keeping the image and the command. It prints the rewrite.
 

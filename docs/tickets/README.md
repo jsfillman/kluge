@@ -2,7 +2,9 @@
 
 Do the current ticket and stop. [AGENTS.md](../../AGENTS.md) is the process. The specs in `docs/spec/` are the behavior.
 
-The current ticket is the first row that is `open`, whose dependencies are all `done`, and that is not blocked. A row marked `later` is planned and is not current.
+The current ticket is the first row that is `open` and whose dependencies are all `done`. `blocked-on-cluster` and `later` rows are never current. The statuses are defined in AGENTS.md.
+
+Applied to the rows below, that rule gives this order from here: E23-T1, E23-T2, E24-T1 … E24-T8, E25-T1, E25-T2, E24-T9, E26-T1, E26-T2, E10-T3, E22-T3, E19-T7. E10-T3 and E19-T7 sit high on the board and wait on later rows. The reasoning is in [roadmap.md](../spec/roadmap.md) "The live build".
 
 | Id | Status | Depends | Title |
 | --- | --- | --- | --- |
@@ -38,7 +40,7 @@ The current ticket is the first row that is `open`, whose dependencies are all `
 | [E9-T3](E9-T3.md) | done | E8-T2 | `debug` and `attach` |
 | [E10-T1](E10-T1.md) | done | E9-T3 | Output selection |
 | [E10-T2](E10-T2.md) | done | E10-T1 | View model, no window |
-| [E10-T3](E10-T3.md) | blocked-on-display | E10-T2 | Menu-bar shell |
+| [E10-T3](E10-T3.md) | open | E10-T2, E26-T2 | Menu-bar shell |
 | [E11-T1](E11-T1.md) | done | E3-T1, E2-T3 | The binary speaks the sentence |
 | [E11-T2](E11-T2.md) | done | E1-T6, E11-T1 | Block-quoted scripts |
 | [E12-T1](E12-T1.md) | done | E11-T2 | Repeatable `with` |
@@ -78,7 +80,7 @@ The current ticket is the first row that is `open`, whose dependencies are all `
 | [E19-T5](E19-T5.md) | done | E19-T4, E17-T1 | `outputs` and `fetch` |
 | [E19-T6](E19-T6.md) | done | E19-T2 | The working directory |
 | [E19-T8](E19-T8.md) | done | E19-T4 | Drag and drop |
-| [E19-T7](E19-T7.md) | blocked-on-display | E19-T6 | Mount |
+| [E19-T7](E19-T7.md) | open | E19-T6, E22-T3 | Mount |
 | [E20-T1](E20-T1.md) | later | E8-T3 | Borrow idle Slinky nodes |
 | [E20-T2](E20-T2.md) | later | E17-T1, E8-T3 | A failed machine is not a result |
 | [E20-T3](E20-T3.md) | later | E1-T6 | Arrays and dependencies |
@@ -89,7 +91,23 @@ The current ticket is the first row that is `open`, whose dependencies are all `
 | [E21-T4](E21-T4.md) | done | E21-T1, E21-T3, E17-T5 | Priority on the Job |
 | [E22-T1](E22-T1.md) | done | E21-T1, E17-T1 | Load and estimates |
 | [E22-T2](E22-T2.md) | done | E22-T1 | Web page |
-| [E22-T3](E22-T3.md) | blocked-on-display | E22-T2 | Desktop shell |
+| [E22-T3](E22-T3.md) | open | E22-T2, E10-T3 | Desktop shell |
+| [E23-T1](E23-T1.md) | open | E7-T1 | Local cluster |
+| [E23-T2](E23-T2.md) | open | E23-T1 | Controller image |
+| [E24-T1](E24-T1.md) | open | E23-T2, E16-T2 | Read a real response |
+| [E24-T2](E24-T2.md) | open | E24-T1 | Reach the API server |
+| [E24-T3](E24-T3.md) | open | E24-T2 | Team volume and default memory |
+| [E24-T4](E24-T4.md) | open | E24-T2 | A webhook the API server can call |
+| [E24-T5](E24-T5.md) | open | E24-T3, E24-T4 | Kueue admits what Kluge renders |
+| [E24-T6](E24-T6.md) | open | E24-T5, E18-T3 | Run state from live objects |
+| [E24-T7](E24-T7.md) | open | E24-T6, E17-T2 | Logs from the pod |
+| [E24-T8](E24-T8.md) | open | E24-T6 | Cancel deletes |
+| [E24-T9](E24-T9.md) | open | E24-T7, E24-T8, E25-T2 | First-build acceptance on the local cluster |
+| [E25-T1](E25-T1.md) | open | E3-T2, E13-T4 | Flags without an address |
+| [E25-T2](E25-T2.md) | open | E25-T1, E24-T2 | `--fix` asks the pool |
+| [E25-T3](E25-T3.md) | later | E24-T9 | Caller identity |
+| [E26-T1](E26-T1.md) | open | E24-T9, E14-T2 | The app bundle |
+| [E26-T2](E26-T2.md) | open | E26-T1, E25-T1 | Menu and load from the live API |
 
 ## Epics
 
@@ -105,16 +123,20 @@ The current ticket is the first row that is `open`, whose dependencies are all `
 | [E7 Chart](epics/E7.md) | E7-T1 | The controller's objects are known |
 | [E8 Wire-up](epics/E8.md) | E8-T1 … E8-T3 | CLI and check endpoint exist |
 | [E9 Daily verbs](epics/E9.md) | E9-T1 … E9-T3 | Submit works against a fake API |
-| [E10 Desktop](epics/E10.md) | E10-T1 … E10-T3 | The daily verbs exist. Not the core |
+| [E10 Desktop](epics/E10.md) | E10-T1 … E10-T3 | The daily verbs exist. Not the core. E10-T3 follows E26-T2 |
 | [E11 The sentence](epics/E11.md) | E11-T1, E11-T2 | The binary speaks it. E11-T2 is a script block |
 | [E12 The pod](epics/E12.md) | E12-T1 … E12-T7 | The rendered YAML contains the files and the indexes |
-| [E13 The API](epics/E13.md) | E13-T1 … E13-T5 | Localhost API. E8-T3 and E10-T3 stay blocked |
-| [E14 Menu bar](epics/E14.md) | E14-T1, E14-T2 | Layout and the Mac shell. E10-T3 stays blocked |
+| [E13 The API](epics/E13.md) | E13-T1 … E13-T5 | Localhost API |
+| [E14 Menu bar](epics/E14.md) | E14-T1, E14-T2 | Layout and the Mac shell |
 | [E15 The controller reads](epics/E15.md) | E15-T1 … E15-T3 | Recorded node lists and a localhost API. E8-T3 stays blocked |
 | [E16 Close the loop](epics/E16.md) | E16-T1, E16-T2 | TLS admit and posting a polled Run. E8-T3 stays blocked |
 | [E17 The daily record](epics/E17.md) | E17-T1 … E17-T8 | Status, logs, prefix, completion, Kueue, quota, directories, export |
 | [E18 The rest of the verbs](epics/E18.md) | E18-T1 … E18-T3 | Watch frame, API verbs, pending reasons |
-| [E19 Artifact storage](epics/E19.md) | E19-T1 … E19-T7 | Cache, objects, hybrid. The mount stays blocked |
+| [E19 Artifact storage](epics/E19.md) | E19-T1 … E19-T8 | Cache, objects, hybrid. The mount, E19-T7, is macFUSE and is last |
 | [E20 Later](epics/E20.md) | E20-T1 … E20-T4 | Planned. Not current |
 | [E21 Queue policy](epics/E21.md) | E21-T1 … E21-T4 | Small-job reserve, aging, project bump |
-| [E22 Load view](epics/E22.md) | E22-T1 … E22-T3 | Cluster, mine, and the wait. Desktop stays blocked |
+| [E22 Load view](epics/E22.md) | E22-T1 … E22-T3 | Cluster, mine, and the wait. E22-T3 follows E10-T3 |
+| [E23 Local cluster](epics/E23.md) | E23-T1, E23-T2 | Now. Docker Desktop's Kubernetes is running |
+| [E24 The live path](epics/E24.md) | E24-T1 … E24-T9 | The local cluster is up. E8-T3 stays blocked on a real GPU |
+| [E25 The binary by itself](epics/E25.md) | E25-T1 … E25-T3 | Before E24-T9. E25-T3 is `later` |
+| [E26 Mac app](epics/E26.md) | E26-T1, E26-T2 | E24-T9 is done |

@@ -27,6 +27,19 @@ Slinky, or any other Slurm-on-Kubernetes install, can keep the rest of the clust
 - **A desktop UI before the CLI.** The PyQt window in `gui/` is a mock with hardcoded numbers. A menu-bar app comes after submit, logs, and declared output sync work in the CLI.
 - **Invisible sync of the whole filesystem.** Later, and only for paths the run declares as outputs. Checkpoints stay on the cluster filesystem.
 
+## December 2026: a Mac and a local cluster
+
+The work through E22 was done with no cluster and no display. These were decided when both arrived.
+
+- **Docker Desktop's Kubernetes, after an upgrade.** Docker Desktop 4.2 bundled Kubernetes 1.21 on one node. The owner approved moving to 4.47.0, the last release that supports macOS 13. Its Kubernetes runs in `kind` mode with three nodes on v1.31. A separate `kind` binary, Rancher Desktop, and k3d were not used. Another runtime needs the owner's permission. See [local](local.md).
+- **Simulated GPUs are honest about being simulated.** The local pool's type is `sim`. A run on it proves the control path. It does not close E8-T3.
+- **`done` meant "proven against a recording."** The controller had never met an API server. It could not authenticate to one, did not read status codes, and never read a run's state or logs back. Those tickets are not reopened. The missing behaviour is E24, specified first in [cluster](cluster.md) "The controller and the API server".
+- **A `kubectl proxy` sidecar, not a TLS client.** The controller keeps its small plain-HTTP client. The sidecar owns the token and the CA. A TLS client is later.
+- **The chart does not create storage.** The admin supplies the claim. The local cluster's nodes cannot see the Mac's files, so its claim is a small in-cluster NFS export. That is the local shared filesystem only. NFS is still not a laptop backend, as [storage](storage.md) says.
+- **The Mac app is `swiftc` and a shell script.** No Xcode project. It stays a view. It is built after the live path so that it shows a live run.
+- **The mount is macFUSE, for now.** The owner approved it. It is the last ticket in the order, read-only, and a File Provider extension can replace it later.
+- **No authentication on the Kluge API yet.** It is reached by port-forward. This is a known gap with a ticket, not a decision that it is acceptable in production.
+
 ## Language
 
 Rust, in one Cargo workspace. `kluge-check` holds the grammar and the checks. `kluge-cli` is the binary. `kluge-controller` is the webhook and the reconciler. The check functions are shared so the CLI and the controller cannot drift. Go is not used unless a later ticket has to extend Kueue itself. The Python files under `cli/` stay historical.
@@ -56,6 +69,7 @@ A bad sentence is refused before it is queued, with the line, the reason, and th
 2. Install onto an existing cluster: one chart, a tainted pool, Slinky untouched.
 3. After the sentence is real, `status`, `logs`, and `cancel`.
 4. The detachable TUI, `debug`, and `attach` are useful and already specified. They are not the core.
-5. The desktop app and output sync stay blocked. They are not what makes Slurm look obsolete.
+5. The desktop app follows the live path. It is not what makes Slurm look obsolete. The mount is last.
+6. Now: the live build in [roadmap](roadmap.md). A local cluster, then the controller against a real API server, then the app.
 
 Agents use the same commands and `--json`. There is no separate agent API while the commands are still changing.

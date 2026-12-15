@@ -4,11 +4,14 @@ Kluge is a small addition to a Kubernetes cluster that already runs GPUs. The fi
 
 ## What the admin does
 
+Kueue and JobSet are prerequisites. The chart does not install them. The versions Kluge was last proven against are in [local](local.md) "Versions".
+
 1. Choose GPU nodes that are not in the Slinky NodeSet.
 2. Taint them `kluge.dev/pool=reserved:NoSchedule`.
 3. Label them `kluge.dev/gpu=<type>`, one type per node for the first build.
 4. Install the chart. It creates the namespace, the team's quota, a Kueue queue aimed at that taint, the controller, the validating webhook, and the controller's service account. That service account is the only principal allowed to tolerate the taint.
 5. Give researchers credentials that can create and read `Run` objects and cannot create Pods.
+6. Provide a PersistentVolumeClaim in the `kluge` namespace, named by `team.claim`, that is the shared filesystem. The chart does not create storage. Every run pod and the controller mount that claim at `team.root`.
 
 ```bash
 helm install kluge ./deploy/kluge \
@@ -39,7 +42,7 @@ Kueue admits the Job when the team's quota can hold every pod. The kube-schedule
 
 These are part of the pod, not part of Slurm. They are what keeps an imported `#SBATCH` script from breaking on the first page of a training run.
 
-- **`/dev/shm` is a memory volume.** `sizeLimit` is half the memory limit. If the script set no memory, the limit is 16Gi and `/dev/shm` is 8Gi. The 64Mi Kubernetes default is never used.
+- **`/dev/shm` is a memory volume.** `sizeLimit` is half the memory limit. If the script set no memory, the limit is `team.memory`, which defaults to 16Gi, and `/dev/shm` is half of that. The 64Mi Kubernetes default is never used.
 - **CPU and memory are limits as well as requests.** The job is contained the way a Slurm cgroup contains it.
 - **Stdout and stderr are files.** `--output` is the stdout path. `--error`, when set, is stderr. Otherwise stderr joins stdout. `%j` is the run id, `%x` is the name, and `%n` is the node index. `into` remains the output directory when no file path was given.
 - **`--chdir` is `dir`.** When an `#SBATCH` file sets neither, `dir` is the directory that contained the script. `SLURM_SUBMIT_DIR` is that path.
@@ -122,14 +125,19 @@ The controller binary serves this API. Researchers do not get a kubeconfig.
 | --- | --- | --- | --- |
 | `POST` | `/check` | `{"text":"<phrases>"}` | diagnostic JSON, or `[]` |
 | `POST` | `/runs` | a spec JSON object | `{"name":"<name>"}` when admit accepts it |
-| `GET` | `/runs` | | one run name per line |
+| `GET` | `/runs` | | a JSON array of rows: `name`, `state`, `gpus`, `age`, `explain` |
 | `GET` | `/runs/<name>/logs` | | the log text |
+| `GET` | `/runs/<name>/explain` | | one diagnostic as JSON |
+| `GET` | `/runs/<name>/attach` | | the pod to attach to |
+| `GET` | `/pool` | | a JSON array of machines: `kind`, `gpus`, `count` |
 | `DELETE` | `/runs/<name>` | | the name. This is cancel |
 | `POST` | `/admit` | an AdmissionReview of a `Run` | an AdmissionReview. A refusal's `status.message` is `{code} {command}` |
 
 A `Run` object's `spec.text` is the sentence. The CRD has no other spec fields, so a hand-written resource cannot add a volume, a capability, or a privileged flag.
 
-`kluge` uses this API when `KLUGE_API` is set. With no address, `kluge run` prints the sentence and does not submit. The other verbs say they need a cluster.
+`kluge` uses this API when it has an address. The address is `KLUGE_API`, or else the single line in `~/.kluge/api`. The file exists so a program that does not inherit a shell environment, such as the Mac app, finds the same cluster. With no address, `kluge run` prints the sentence and does not submit. The other verbs say they need a cluster. `--dry-run`, `--json`, `--strict`, and `--fix` are read wherever they appear on the line, with or without an address.
+
+The API has no caller authentication yet. Reach it through `kubectl port-forward` or a private network. Caller identity is E25-T3.
 
 `sync` turns each admitted `Run` into the rendered YAML and asks a `Cluster` to create it. Tests use the in-memory `Cluster`. `KLUGE_APISERVER` selects the HTTP `Cluster`, which POSTs each document to the Kubernetes API. The tests do not start an apiserver; they record the request.
 
@@ -138,6 +146,28 @@ The same address is polled. Each poll GETs `/api/v1/nodes`, `/api/v1/pods`, and 
 The webhook listens on HTTPS port 8443. The controller mints a CA and a certificate whose names are `kluge-controller.kluge.svc` and `localhost`. The CA PEM, base64-encoded with no newlines, is `webhook.caBundle`. `POST /admit` on that listener is the same admission function as the plain HTTP route. The process prints the bundle, then the listen address. No cluster is required for that test.
 
 Ctrl-C during `logs` stops the stream and does not call cancel. `kluge completion install` writes `~/.kluge/completion.bash`, `~/.kluge/completion.zsh`, and `~/.kluge/completion.fish`.
+
+## The controller and the API server
+
+Everything above this heading can be tested against a recorded server. This section is what a live API server requires. Its tickets are E24.
+
+**Reaching it.** The controller speaks plain HTTP to `KLUGE_APISERVER`. In the chart that address is `127.0.0.1:8001`, a `kubectl proxy` sidecar in the controller pod. The sidecar holds the service-account token and the cluster CA. The controller holds neither. A TLS client inside the controller is a later ticket and is not needed for a first install.
+
+**Reading a response.** The client reads the status line. A status of 400 or above is an error that carries the response body. A `Transfer-Encoding: chunked` body is decoded before it is parsed. A create is `POST` with `Content-Type: application/yaml`. An error from the API server is kept on the run as its explain line. It is not dropped.
+
+**What the service account may do.** Cluster-wide: list nodes and pods. In the `kluge` namespace: get, list, and watch `runs`; create, get, list, and delete `jobs`, `jobsets`, and `configmaps`; get and list `pods` and `pods/log`. On the one `ValidatingWebhookConfiguration` named `kluge-runs`: get and patch. Nothing else.
+
+**The webhook.** The webhook's `clientConfig.service.port` is 8443. On start the controller patches its CA bundle into `kluge-runs`. Until that patch lands, `failurePolicy: Fail` refuses every `Run`. `webhook.caBundle` in the chart stays empty unless an admin pins one.
+
+**State.** Each poll also lists the Jobs, JobSets, and Pods in the `kluge` namespace. A run is `pending` while its Job is suspended or has no running pod, `running` when a pod is running, `succeeded` or `failed` from the Job's condition, and `cancelled` after cancel. A pending run's explain line comes from the Kueue workload and the pod, through the function E18-T3 already tests.
+
+**Logs.** `GET /runs/<name>/logs` returns the log of the run's rank-0 pod from `/api/v1/namespaces/kluge/pods/<pod>/log`. A run with no pod yet returns an empty body and status 200.
+
+**Cancel.** `DELETE /runs/<name>` deletes the run's Job or JobSet with `propagationPolicy: Background`, then its ConfigMap. Deleting a run that is already gone is not an error.
+
+**The team volume.** The pod mounts `team.claim` at `team.root`, read-write, and nowhere else. `dir` is the working directory inside that mount. The controller mounts the same claim at the same path, so a directory check is a stat of the real tree.
+
+**The pool route.** `GET /pool` returns the reserved machines the controller last read. `kluge run --fix` uses it for a `pool.shape` suggestion. With no address, `--fix` does not offer a shape rewrite, because it does not know the machine.
 
 ## Slinky beside Kluge
 
@@ -157,6 +187,11 @@ The CLI talks to the Kluge API as the researcher. It does not ship a kubeconfig 
 | `team.root` | Prefix for `dir` and `into` |
 | `team.maxWall` | Ceiling for `for` |
 | `team.maxGpus` | Quota ceiling |
+| `team.memory` | Memory limit of a run that names none. Default `16Gi` |
+| `team.claim` | Name of the PersistentVolumeClaim mounted at `team.root`. Default `team` |
+| `controller.image` | Controller image. Default `kluge-controller:latest` |
+| `controller.pullPolicy` | Default `IfNotPresent` |
+| `controller.nodeSelector`, `controller.tolerations` | Where the controller pod may run. Empty by default |
 | `image.allow` | Registries or repositories that may be pulled |
 | `image.requireDigest` | Floating tags become `image.denied` instead of a warning |
 

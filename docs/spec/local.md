@@ -1,0 +1,102 @@
+# Local cluster
+
+A laptop cluster for the proof of concept. It is a real API server, a real scheduler, real Kueue, and real kubelets. The GPUs are simulated. It exists so the live path in [cluster](cluster.md) can be exercised without a rack.
+
+It was first written for one machine: an Intel MacBook Pro, 8 threads, 16 GB, macOS 13.7. Nothing here needs a bigger machine. Nothing here is a benchmark.
+
+## Docker Desktop
+
+The cluster is Docker Desktop's own Kubernetes. Docker Desktop is 4.47.0, the last release that supports macOS 13. Do not update it: 4.49 and later need macOS 14. Automatic updates are off.
+
+Kubernetes is enabled in `kind` mode with three nodes. Docker Desktop creates and owns the node containers. There is no `kind` binary and no script that creates or deletes the cluster. Resetting it is Docker Desktop's "Reset cluster".
+
+| Fact | Value on 2026-12-14 |
+| --- | --- |
+| Engine | 28.4.0, cgroup v2 |
+| VM | 6 CPUs, 12 GB |
+| Kubernetes | v1.31.1 |
+| Context | `docker-desktop` |
+| `kubectl` | `/usr/local/bin/kubectl.docker`, v1.34.1. The `kubectl` first on `PATH` is 1.23 and is not used |
+| Idle cost | about 0.8 GB across the three node containers |
+
+The previous Docker Desktop, 4.2.0, is kept at `~/.docker-desktop-4.2.0-backup`. Its bundled Kubernetes was 1.21, which is why it was replaced.
+
+## Shape
+
+`deploy/local/up.sh` prepares the cluster Docker Desktop made. It does not create it. Every script in `deploy/local` names the context `docker-desktop` on every command and touches no other.
+
+| Node | Role | Taint | Label | Advertises |
+| --- | --- | --- | --- | --- |
+| `desktop-control-plane` | API server, Kueue, JobSet, the Kluge controller, the team volume's server | its own | none | nothing |
+| `desktop-worker` | reserved pool | `kluge.dev/pool=reserved:NoSchedule` | `kluge.dev/gpu=sim` | `nvidia.com/gpu: 4` |
+| `desktop-worker2` | reserved pool | the same | the same | `nvidia.com/gpu: 4` |
+
+The pool is two machines of four GPUs. That is the smallest pool that has both a per-machine shape and an `across`.
+
+Kueue, JobSet, the Kluge controller, and the volume server tolerate the control-plane taint and select that node. Nothing but a run lands on a worker.
+
+## Simulated GPUs
+
+There is no device plugin. `up.sh` patches each worker's status to advertise the extended resource `nvidia.com/gpu: 4`. The scheduler and Kueue count it exactly as they count a real device. A pod that requests it is placed and runs. Nothing sets `CUDA_VISIBLE_DEVICES`, and no process can use a GPU.
+
+The patch was tried on this cluster on 2026-12-14. Both workers reported 4 allocatable. A node that restarts may forget it, so `up.sh` applies it every time.
+
+The GPU type is `sim`, not `h100`. A transcript from this cluster cannot be mistaken for one from a GPU node.
+
+This is not a mock of the cluster. It does not close E8-T3. E8-T3 needs a device plugin and a process that sees a GPU.
+
+## Storage
+
+The node containers do not see the Mac's filesystem, and a `hostPath` is a different directory on each node. A run with `across 2` needs one tree on both machines.
+
+`deploy/local/team-volume.yaml` is therefore a small NFS server in the `kluge` namespace, backed by a `standard` volume on the control-plane node, and a `ReadWriteMany` PersistentVolume and claim named `team` that point at it. The VM's kernel has the NFS server built in. `team.root` is `/scratch/kluge`.
+
+This is the local cluster's shared filesystem and nothing more. It is not the cache or the object store of [storage](storage.md), and the laptop does not mount it. To look at the tree from the Mac, `kubectl exec` into the server pod.
+
+## Install
+
+`deploy/local/image.sh` builds `kluge-controller:dev` for `linux/amd64` and makes it available to the nodes. Whether the nodes can pull an image straight from Docker Desktop's image store is not yet known. If they cannot, the script imports it into each node with `ctr`. E23-T2 records which.
+
+`deploy/local/install.sh` installs the chart with `deploy/local/values.yaml` and applies the team volume.
+
+```yaml
+pool:
+  gpu: sim
+team:
+  root: /scratch/kluge
+  maxGpus: 8
+  memory: 256Mi
+controller:
+  image: kluge-controller:dev
+  nodeSelector:
+    node-role.kubernetes.io/control-plane: ""
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      effect: NoSchedule
+```
+
+`team.memory` is small because the VM has 12 GB. A sentence that names no memory would otherwise ask for 16Gi and never schedule.
+
+The researcher's address is a port-forward: `kubectl.docker --context docker-desktop -n kluge port-forward svc/kluge-controller 8080:8080`, then `KLUGE_API=127.0.0.1:8080`.
+
+`deploy/local/down.sh` uninstalls the chart, Kueue, and JobSet, and removes the taints, labels, and simulated GPUs. The cluster itself stays.
+
+## Versions
+
+Kubernetes is whatever Docker Desktop 4.47.0 provisions, v1.31.1. `deploy/local/versions.env` pins the other two:
+
+- Kueue is the newest release that supports Kubernetes 1.31 and serves `kueue.x-k8s.io/v1beta1`.
+- JobSet is the newest release that supports Kubernetes 1.31 and serves `jobset.x-k8s.io/v1alpha2`.
+
+The proof for E23-T1 records both. A change to either is a change to that file and a new run of the E24-T9 transcript.
+
+## What this cluster proves, and what it does not
+
+| Proves | Does not prove |
+| --- | --- |
+| The chart installs and the controller reaches the API server | A GPU process runs |
+| The webhook refuses a bad `Run` | RDMA, or any device plugin |
+| Kueue admits, and holds a job that does not fit | Wall-clock behaviour of a week-long job |
+| A Job and a two-machine JobSet reach `Succeeded` | Image pulls from a private registry |
+| `status`, `logs`, `cancel`, `explain` on live objects | Researcher credentials. The API is reached by port-forward |
+| The rank, the hosts file, and `srun` across two pods | Slinky beside Kluge, or a production filesystem |

@@ -4,7 +4,7 @@ This file is the process. The specs in `docs/spec/` are the product. The tickets
 
 ## What you may do
 
-Take the single ticket named by `docs/tickets/README.md` as the current ticket. It is the first `open` ticket whose dependencies are `done` and whose status is not `blocked-on-cluster`, `blocked-on-display`, or `later`. A `later` ticket is planned and is not current.
+Take the single ticket named by `docs/tickets/README.md` as the current ticket. It is the first `open` row on the board whose dependencies are all `done`. A row whose status is `blocked-on-cluster` or `later` is not `open` and is never current.
 
 Finish that ticket in one change:
 
@@ -24,12 +24,33 @@ A human must be able to re-run the proof command and get the same pass. Prose th
 - Do not mark a ticket `done` without its proof file in the same change.
 - Do not change phrase letters, verb letters, diagnostic codes, the pod template rules, or the roadmap unless the current ticket says to edit the spec first. Edit the spec, then the tests.
 - Do not extend the Python under `cli/`. Do not add Go. Do not add a second implementation of a check that already lives in `kluge-check`.
-- Do not build the desktop app, output sync, Slinky borrowing, a study policy, or an agent API beyond `--json` while those tickets are unopened.
+- Do not build Slinky borrowing, a study policy, or an agent API beyond `--json` while those tickets are not `open`. The Mac app is E26 and is built when its tickets are current.
 - Do not "improve" the grammar, the diagnostics, or the cluster layout while passing a ticket.
 - Do not weaken a test, delete an assertion, or mark a live-cluster ticket done by mocking the cluster.
 - Do not prompt for a product decision the spec already made.
+- Do not run `kubectl` or `helm` against any context but `docker-desktop`. Pass `--context docker-desktop` (or `--kube-context docker-desktop`) on every command. This machine's kubeconfig also holds real clusters.
+- Do not update Docker Desktop past 4.47.0, reset its cluster, swap it for another runtime, or change a system permission. Stop and ask the owner. macFUSE is approved, but its install needs the owner's password, an approval in System Settings, and a restart. When E19-T7 reaches that step, stop and ask.
 
-`blocked-on-cluster` and `blocked-on-display` stay blocked until the proof command runs against a real cluster or a real display. A fake then does not close them.
+## Statuses
+
+| Status | Meaning |
+| --- | --- |
+| `open` | Can be built here. Current when it is the first such row with its dependencies `done` |
+| `done` | Its proof file exists and re-runs |
+| `blocked-on-cluster` | Needs a node with a real GPU. The local cluster does not close it |
+| `later` | Planned. Not current |
+
+`blocked-on-display` is retired. This machine has a display. A screenshot still needs the Mac unlocked and its display awake. If it is locked, stop and ask.
+
+## Live tickets
+
+A ticket that says **Live** has two proofs in one file. The unit proof is red and green from `cargo test`, as above. The live proof is the named commands against the local cluster in [docs/spec/local.md](docs/spec/local.md), with their output and exit codes. Both are required.
+
+The local cluster's GPUs are simulated. Every live proof says so on its first line after the citation: `Pool: docker-desktop, 2 machines of 4 sim (simulated).` A real API server with a simulated resource is not a mock. A recorded server, an in-memory `Cluster`, or a fixture is, and closes no live proof.
+
+If the live cluster refuses something the spec says should work, the spec is wrong or silent. Stop as in rules 1 and 2 and write the refusal at the top of the proof. Do not patch around it in the chart.
+
+A screenshot proof is a PNG written by `macos/screenshot.sh` on this machine. A mock-up or a rendering does not count.
 
 ## Workspace
 
@@ -41,7 +62,13 @@ Rust, stable toolchain, one Cargo workspace.
 | `kluge-cli` | Binary, completion, file edits for `--fix`, HTTP client |
 | `kluge-controller` | `Run` CRD, webhook, reconciler |
 
-The chart under `deploy/kluge` is YAML. It appears only when its ticket is current.
+| Path | Owns |
+| --- | --- |
+| `deploy/kluge` | The chart. YAML |
+| `deploy/local` | Scripts and values for the local cluster. Shell and YAML |
+| `macos` | The Mac app. Swift, built by `macos/build.sh` |
+
+A file under these paths changes only when the current ticket names it.
 
 ## Proof file
 
@@ -50,6 +77,7 @@ The chart under `deploy/kluge` is YAML. It appears only when its ticket is curre
 1. Spec citation (path and heading).
 2. Red command, exit code, and the lines that show the failure.
 3. Green command, exit code, and the lines that show the pass.
-4. The extra artifact the ticket asks for, if any.
+4. The live commands, their output, and their exit codes, for a ticket that says **Live**.
+5. The extra artifact the ticket asks for, if any.
 
 Do not commit a proof for a ticket you did not finish.

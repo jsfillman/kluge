@@ -51,6 +51,6 @@ It prints three blocks:
 
 Start is the GPU-time ahead of that job in the bands it cannot jump, divided by the GPUs those bands can use. Completion is start plus `for`. A running job's completion is the remaining wall, `for` minus elapsed. These are queue estimates. They are not a prediction of how many epochs the training has left.
 
-The same numbers are the web page. It is a view. It does not submit, cancel, or change priority. The desktop shell around that page waits for a machine with a display, the same way the menu bar does.
+The same numbers are the web page. It is a view. It does not submit, cancel, or change priority. The desktop shell around that page is the load window in [desktop](desktop.md).
 
 The page and `kluge load` read a recorded queue snapshot in tests: the waiting list, the pool, and the caller's name.
