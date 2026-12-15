@@ -28,7 +28,7 @@ fn single_script_stays_on_the_script() {
 #[test]
 fn argv_across_machines_stays_argv() {
     let yaml = yaml("run train.py --epochs 10\non 8 h100\nacross 4\nfor 1h\nname train\n");
-    assert!(yaml.contains("- train.py\n"), "{yaml}");
+    assert!(yaml.contains("- \"train.py\"\n"), "{yaml}");
     assert!(!yaml.contains("/kluge/launch"), "{yaml}");
     assert!(!yaml.contains("/kluge/srun"), "{yaml}");
 }

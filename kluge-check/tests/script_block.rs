@@ -38,7 +38,7 @@ fn one_line_run_stays_argv() {
         vec!["train.py".to_string(), "--epochs".to_string(), "10".to_string()]
     );
     let yaml = render_workload(&spec);
-    assert!(yaml.contains("- train.py\n"), "{yaml}");
+    assert!(yaml.contains("- \"train.py\"\n"), "{yaml}");
     assert!(!yaml.contains("/kluge/script"), "{yaml}");
 }
 

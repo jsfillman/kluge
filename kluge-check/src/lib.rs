@@ -723,7 +723,8 @@ fn pod_template(spec: &Spec, indent: usize, site: &Site) -> String {
         }
     } else {
         for arg in &spec.run {
-            body.push_str(&format!("{i2}- {arg}\n"));
+            let escaped = arg.replace('\\', "\\\\").replace('"', "\\\"");
+            body.push_str(&format!("{i2}- \"{escaped}\"\n"));
         }
     }
     let memory = spec.memory.clone().unwrap_or_else(|| site.memory.clone());

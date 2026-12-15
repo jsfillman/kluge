@@ -27,7 +27,7 @@ fn script_is_mounted_at_kluge_script() {
 #[test]
 fn one_line_run_has_no_script_file() {
     let yaml = yaml("run train.py --epochs 10\nfor 1h\nname sample\n");
-    assert!(yaml.contains("- train.py\n"), "{yaml}");
+    assert!(yaml.contains("- \"train.py\"\n"), "{yaml}");
     assert!(!yaml.contains("mountPath: /kluge/script"), "{yaml}");
     assert!(!yaml.contains("script: |"), "{yaml}");
     assert!(yaml.contains("sample-0"), "{yaml}");

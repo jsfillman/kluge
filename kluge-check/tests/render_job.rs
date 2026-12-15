@@ -103,3 +103,22 @@ fn a_two_machine_run_mounts_the_root_too() {
     assert!(yaml.contains("mountPath: /scratch/kluge\n"), "{yaml}");
     assert!(yaml.contains("claimName: shared\n"), "{yaml}");
 }
+
+#[test]
+fn argv_items_are_quoted_strings() {
+    let mut spec = bare("");
+    spec.run = vec!["true".to_string(), "1".to_string(), "say \"hi\"".to_string()];
+    let yaml = kluge_check::render_at(&spec, "kluge", 0, &local_site());
+    assert!(
+        yaml.contains("command:\n        - \"true\"\n        - \"1\"\n        - \"say \\\"hi\\\"\"\n"),
+        "{yaml}"
+    );
+}
+
+#[test]
+fn a_two_machine_argv_is_quoted_too() {
+    let mut spec = bare("across 2\n");
+    spec.run = vec!["true".to_string()];
+    let yaml = kluge_check::render_at(&spec, "kluge", 0, &local_site());
+    assert!(yaml.contains("command:\n              - \"true\"\n"), "{yaml}");
+}

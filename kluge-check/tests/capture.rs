@@ -8,7 +8,7 @@ fn yaml_of(text: &str) -> String {
 fn into_sets_the_output_file() {
     let yaml = yaml_of("run train.py\nfor 1h\nname ablation\ninto results\n");
     assert!(yaml.contains("results/ablation-ablation.out"), "{yaml}");
-    assert!(yaml.contains("- train.py\n"), "{yaml}");
+    assert!(yaml.contains("- \"train.py\"\n"), "{yaml}");
     assert!(!yaml.contains("/kluge/launch"), "{yaml}");
 }
 

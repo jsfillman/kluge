@@ -14,6 +14,8 @@ A large job ages. Each minute it waits adds weight, up to `queue.ageCap`. When i
 
 `place(waiting, pool, config)` returns each job's Kueue queue name and priority. The rendered Job already carries the queue label from E17-T5. This function fills the priority. Tests pass a recorded waiting list. No cluster.
 
+On a live queue the priority label is Kluge's record and nothing more. Kueue v0.13 does not read `kueue.x-k8s.io/priority`. Every workload it makes has priority 0, and it admits in arrival order. Making Kueue order by what `place` decided is E24-T14, later.
+
 ## Temporary project priority
 
 `project` is a phrase. Its letter is `p`. It names the work, not the billing account. `team` still charges.

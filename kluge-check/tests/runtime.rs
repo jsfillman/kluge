@@ -72,7 +72,7 @@ fn allocation_env_is_present() {
 #[test]
 fn script_and_argv_commands_differ() {
     let argv = rendered("run train.py --epochs 10\nfor 1h\n");
-    assert!(argv.contains("- train.py\n"), "{argv}");
+    assert!(argv.contains("- \"train.py\"\n"), "{argv}");
     assert!(!argv.contains("/kluge/script"), "{argv}");
     let script = resolve(
         &[],
