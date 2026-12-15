@@ -809,6 +809,8 @@ fn pod_template(spec: &Spec, indent: usize, site: &Site) -> String {
         "{i4}name: {}-kluge\n",
         spec.name.as_deref().unwrap_or("kluge")
     ));
+    // Octal 0555. A ConfigMap file is not executable by default.
+    body.push_str(&format!("{i4}defaultMode: 365\n"));
     body
 }
 
@@ -874,7 +876,7 @@ fn host_name(name: &str, across: u32, index: u32) -> String {
     }
 }
 
-const LAUNCH: &str = r#"#!/bin/bash
+const LAUNCH: &str = r#"#!/usr/bin/env bash
 export PATH="/kluge:${PATH}"
 if [ -n "${KLUGE_STDOUT}" ]; then
   mkdir -p "$(dirname "${KLUGE_STDOUT}")"
@@ -894,19 +896,21 @@ fi
 wait "${child}"
 "#;
 
-const SRUN: &str = r#"#!/bin/bash
+const SRUN: &str = r#"#!/usr/bin/env bash
 dir="${SLURM_SUBMIT_DIR}/.kluge/${SLURM_JOB_NAME}"
 mkdir -p "${dir}"
-printf '%s\n' "$*" > "${dir}/srun"
+printf '%q ' "$@" > "${dir}/srun.tmp"
+mv "${dir}/srun.tmp" "${dir}/srun"
+"$@"
 "#;
 
-const WAIT: &str = r#"#!/bin/bash
+const WAIT: &str = r#"#!/usr/bin/env bash
 dir="${SLURM_SUBMIT_DIR}/.kluge/${SLURM_JOB_NAME}"
 while [ ! -s "${dir}/srun" ]; do
   sleep 1
 done
 line=$(cat "${dir}/srun")
-exec ${line}
+eval "exec ${line}"
 "#;
 
 fn block_scalar(body: &str) -> String {

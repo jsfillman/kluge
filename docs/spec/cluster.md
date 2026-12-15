@@ -66,7 +66,7 @@ These are the expected differences. Kluge does not copy them:
 
 - **Hosts.** The ConfigMap key `hosts` is mounted at `/kluge/hosts`. The lines are names a pod of the run can resolve. With `across` of 1 the one line is `localhost`. With `across` greater than 1 they are `{name}-workers-0-0.{name}` through `{name}-workers-{across-1}-0.{name}`. JobSet names each pod `{name}-workers-{index}-0` and puts it under the headless service `{name}`.
 - **The script file.** A script run also stores the block as the key `script`, mounted at `/kluge/script`. When `across` is 1 and the run sets no stdout file and no signal, the container command is `bash --noprofile --norc /kluge/script`.
-- **Node 0 and the others.** Any other script run uses `bash --noprofile --norc /kluge/launch` on every pod. The launch file exports `PATH="/kluge:${PATH}"`, redirects to `KLUGE_STDOUT` and `KLUGE_STDERR` when those are set, runs `/kluge/wait` when `RANK` is not `0`, and otherwise execs the script. `/kluge/srun` writes its arguments to `{dir}/.kluge/{name}/srun`. `/kluge/wait` execs that line. A one-line `run` never uses these files. Its command is the argv on every pod.
+- **Node 0 and the others.** Any other script run uses `bash --noprofile --norc /kluge/launch` on every pod. The launch file exports `PATH="/kluge:${PATH}"`, redirects to `KLUGE_STDOUT` and `KLUGE_STDERR` when those are set, runs `/kluge/wait` when `RANK` is not `0`, and otherwise execs the script. `/kluge/srun` writes its arguments to `{dir}/.kluge/{name}/srun`, each one quoted so that an argument with a space stays one argument, and then runs them, so node 0 runs the command too. `/kluge/wait` execs that line. The ConfigMap volume has `defaultMode: 365`, which is octal `0555`: a ConfigMap file is not executable by default, and `/kluge/wait` and `/kluge/srun` are run by name. The three files start with `#!/usr/bin/env bash`, because an image may keep bash somewhere other than `/bin`. The `bash:5` image keeps it in `/usr/local/bin`. A one-line `run` never uses these files. Its command is the argv on every pod.
 - **Index.** `across` of 1 sets `RANK`, `LOCAL_RANK`, `SLURM_NODEID`, and `SLURM_PROCID` to `0`. `across` greater than 1 sets those four from the downward API field `metadata.labels['jobset.sigs.k8s.io/job-index']`. `WORLD_SIZE`, `SLURM_NNODES`, `SLURM_JOB_NUM_NODES`, and `SLURM_NTASKS` are `across`. `MASTER_ADDR` is the first line of the hosts file. `MASTER_PORT` is `29500`. `%j` and `%x` expand to the run name. `%n` is `0` when `across` is 1, and `$(RANK)` otherwise.
 - **Output files.** `KLUGE_STDOUT` and `KLUGE_STDERR` are those expanded paths. When `into` is set and no stdout path was given, stdout is `{into}/%x-%j.out` and stderr joins it. A one-line `run` is not wrapped, so those variables are the file paths and the process stdout stays the kubelet log.
 - **Signal.** `--signal=B:<sig>@<seconds>` sets `KLUGE_SIGNAL` to `<sig>` and `KLUGE_SIGNAL_AT` to the deadline minus `<seconds>`, or `0` when that would be negative. The launch file, on rank 0, sends `<sig>` to the script's process that many seconds after the start. Any other `--signal` value is `parse.sbatch`. The deadline still kills the pod.
@@ -79,7 +79,7 @@ These are the expected differences. Kluge does not copy them:
 The launch file is:
 
 ```bash
-#!/bin/bash
+#!/usr/bin/env bash
 export PATH="/kluge:${PATH}"
 if [ -n "${KLUGE_STDOUT}" ]; then
   mkdir -p "$(dirname "${KLUGE_STDOUT}")"
@@ -102,22 +102,26 @@ wait "${child}"
 `/kluge/srun` is:
 
 ```bash
-#!/bin/bash
+#!/usr/bin/env bash
 dir="${SLURM_SUBMIT_DIR}/.kluge/${SLURM_JOB_NAME}"
 mkdir -p "${dir}"
-printf '%s\n' "$*" > "${dir}/srun"
+printf '%q ' "$@" > "${dir}/srun.tmp"
+mv "${dir}/srun.tmp" "${dir}/srun"
+"$@"
 ```
+
+The file is written under another name and renamed, so a waiting pod never reads half a line.
 
 `/kluge/wait` is:
 
 ```bash
-#!/bin/bash
+#!/usr/bin/env bash
 dir="${SLURM_SUBMIT_DIR}/.kluge/${SLURM_JOB_NAME}"
 while [ ! -s "${dir}/srun" ]; do
   sleep 1
 done
 line=$(cat "${dir}/srun")
-exec ${line}
+eval "exec ${line}"
 ```
 
 ## The Kluge API
