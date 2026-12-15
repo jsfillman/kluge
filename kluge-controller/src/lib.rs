@@ -282,6 +282,28 @@ impl Live {
     }
 }
 
+/// The log of the run's rank-0 pod, read now. Empty when there is no pod
+/// or it has not started.
+fn pod_log(base: &str, name: &str) -> String {
+    let pods = list_of(base, "/api/v1/namespaces/kluge/pods", "PodList").unwrap_or_default();
+    let label = |pod: &serde_json::Value, key: &str| {
+        pod.pointer("/metadata/labels")
+            .and_then(|labels| labels.get(key))
+            .and_then(|value| value.as_str())
+            .map(str::to_string)
+    };
+    let pod = pods.iter().find(|pod| {
+        if label(pod, "jobset.sigs.k8s.io/jobset-name").as_deref() == Some(name) {
+            return label(pod, "jobset.sigs.k8s.io/job-index").as_deref() == Some("0");
+        }
+        label(pod, "batch.kubernetes.io/job-name").as_deref() == Some(name)
+    });
+    let Some(pod) = pod.and_then(|pod| pod.pointer("/metadata/name")?.as_str()) else {
+        return String::new();
+    };
+    http_get(base, &format!("/api/v1/namespaces/kluge/pods/{pod}/log")).unwrap_or_default()
+}
+
 fn items_of(body: &str, kind: &str) -> Vec<serde_json::Value> {
     let Ok(list) = serde_json::from_str::<serde_json::Value>(body) else {
         return Vec::new();
@@ -632,7 +654,10 @@ fn dispatch(
         ("GET", path) if path.starts_with("/runs/") && path.ends_with("/logs") => {
             let name = &path["/runs/".len()..path.len() - "/logs".len()];
             match state.runs.iter().find(|run| run.name == name) {
-                Some(run) => (200, run.log.clone()),
+                Some(run) => match state.apiserver.as_deref() {
+                    Some(base) => (200, pod_log(base, name)),
+                    None => (200, run.log.clone()),
+                },
                 None => (404, String::new()),
             }
         }
