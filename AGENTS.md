@@ -30,7 +30,7 @@ A human must be able to re-run the proof command and get the same pass. Prose th
 - Do not weaken a test, delete an assertion, or mark a live-cluster ticket done by mocking the cluster.
 - Do not prompt for a product decision the spec already made.
 - Do not run `kubectl` or `helm` against any context but `docker-desktop`. Pass `--context docker-desktop` (or `--kube-context docker-desktop`) on every command. This machine's kubeconfig also holds real clusters.
-- Do not update Docker Desktop past 4.47.0, reset its cluster, swap it for another runtime, or change a system permission. Stop and ask the owner. macFUSE is approved, but its install needs the owner's password, an approval in System Settings, and a restart. When E19-T7 reaches that step, stop and ask.
+- Do not update Docker Desktop past 4.47.0, reset its cluster, swap it for another runtime, or change a system permission. Stop and ask the owner. macFUSE 5.5.0 is installed, by the owner. Do not update or remove it.
 
 ## Statuses
 

@@ -32,6 +32,8 @@ ST-UI is the owner's private repository. Its checkout is `~/Documents/repos/jsfi
 - Use `/usr/local/bin/kubectl.docker` (1.34). The plain `kubectl` on `PATH` is 1.23.
 - The kubeconfig also holds real clusters (`cixstix`, `do-sfo3-uplevel`). Only ever use `--context docker-desktop`.
 - Memory is the limit. Keep local runs at `team.memory: 256Mi`, small images (`busybox`, `python:3.12-alpine`), and at most the two workers. Do not run `cargo build` and a cluster bring-up at the same time.
+- macFUSE 5.5.0 is installed and approved (2026-12-15). `kluge mount DIR` uses it.
+- A reboot of the Mac recreated the local cluster empty (2026-12-15). `deploy/local/up.sh`, `image.sh`, and `install.sh` bring it back in about two minutes.
 - Images are `linux/amd64` and are built natively here. An Apple-silicon builder is a later concern.
 - Warp has the Screen Recording permission (checked 2026-12-14). `screencapture` still fails with `could not create image from display` while the Mac is locked or its display is asleep. Check before a screenshot ticket and ask the owner to unlock it.
 

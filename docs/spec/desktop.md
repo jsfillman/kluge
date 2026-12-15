@@ -63,3 +63,10 @@ It has no control that submits, cancels, syncs, attaches, or changes priority. W
 A mount of the cache is E19-T7. On macOS that is either macFUSE, which is a kernel extension, or a File Provider extension, which needs a signed app and a developer team. The owner chose macFUSE for now. A File Provider can replace it later without changing the protocol.
 
 Installing macFUSE is the owner's step: the installer asks for a password, the extension is allowed in System Settings, and the Mac restarts. `kluge mount DIR` then presents the cache at `DIR` and `umount DIR` ends it. `mount` is an exact word, like `files`. It is not in the prefix tree. It is the same protocol as `kluge files`: listing reads metadata, and opening one file fetches that file's chunks or that one object and nothing else. The mount is read-only in the first build.
+
+- The command stays in the foreground. `umount DIR` or Ctrl-C ends it, with exit code 0. It makes `DIR` when it is not there.
+- Object names appear beside the cached files. The list is read again when it is more than two seconds old, so a file a run writes shows up.
+- What is opened is kept by digest in `~/.kluge/chunks` and is not fetched again. Nothing removes old entries yet.
+- The list has no times. A file's time in the mount is when the mount first saw it as it is.
+- When the cluster does not answer, the last list stays, a file already fetched still opens, and any other gives an input/output error.
+- `kluge` loads macFUSE when `mount` runs and is not linked to it. Every other command works on a Mac without it.

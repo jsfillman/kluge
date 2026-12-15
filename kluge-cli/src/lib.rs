@@ -1,3 +1,6 @@
+mod mount;
+pub use mount::{Entry, Fetch, MountTree};
+
 use kluge_check::{lex, match_phrase, match_verb, read_sbatch, resolve, Match, Phrase, Spec};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -440,6 +443,9 @@ fn main_buffered(args: &[String], api: Option<&str>) -> (i32, String) {
     }
     if args.get(1).map(String::as_str) == Some("files") {
         return files_command(args, api);
+    }
+    if args.get(1).map(String::as_str) == Some("mount") {
+        return mount::mount_command(args, api);
     }
     if args.get(1).map(String::as_str) == Some("outputs") {
         return outputs_command(args, api);

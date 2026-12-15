@@ -30,6 +30,13 @@ pub fn chunk_digest(bytes: &[u8]) -> String {
         .collect()
 }
 
+/// The digest of a file, without holding it in memory.
+pub fn file_digest(path: &std::path::Path) -> std::io::Result<String> {
+    let mut digest = Sha256::new();
+    std::io::copy(&mut std::fs::File::open(path)?, &mut digest)?;
+    Ok(digest.finalize().iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
 /// A path as it goes in a request line.
 pub fn encode_path(path: &str) -> String {
     let mut out = String::new();
