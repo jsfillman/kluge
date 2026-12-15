@@ -12,7 +12,10 @@ webhooks:
         name: kluge-controller
         namespace: kluge
         path: /admit
-      caBundle: {{ .Values.webhook.caBundle | quote }}
+        port: 8443
+      {{- with .Values.webhook.caBundle }}
+      caBundle: {{ . | quote }}
+      {{- end }}
     rules:
       - apiGroups: ["kluge.dev"]
         apiVersions: ["v1"]

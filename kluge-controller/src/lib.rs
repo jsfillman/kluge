@@ -118,6 +118,23 @@ impl HttpCluster {
     }
 }
 
+pub fn patch_webhook(base: &str, bundle: &str) -> Result<(), String> {
+    let body = serde_json::json!([{
+        "op": "add",
+        "path": "/webhooks/0/clientConfig/caBundle",
+        "value": bundle,
+    }])
+    .to_string();
+    request(
+        base,
+        "PATCH",
+        "/apis/admissionregistration.k8s.io/v1/validatingwebhookconfigurations/kluge-runs",
+        Some("application/json-patch+json"),
+        &body,
+    )
+    .map(|_| ())
+}
+
 pub fn poll_once(base: &str, state: &mut State) -> Result<(), String> {
     let nodes = http_get(base, "/api/v1/nodes")?;
     let pods = http_get(base, "/api/v1/pods")?;
@@ -398,6 +415,8 @@ fn dispatch(
     state: &std::sync::Mutex<State>,
 ) -> (u16, String) {
     let mut state = state.lock().expect("api state");
+    // The API server calls the webhook as /admit?timeout=10s.
+    let path = path.split('?').next().unwrap_or(path);
     match (method, path) {
         ("POST", "/check") => handle_check(method, body, &state.context),
         ("POST", "/admit") => admit_review(body, &state.context),

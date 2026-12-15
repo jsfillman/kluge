@@ -64,7 +64,15 @@ fn main() {
     if let Ok(base) = std::env::var("KLUGE_APISERVER") {
         handle.state.lock().expect("state").apiserver = Some(base);
         let state = std::sync::Arc::clone(&handle.state);
+        let bundle = material.ca_bundle.clone();
+        let mut patched = false;
         std::thread::spawn(move || loop {
+            if !patched {
+                let base = state.lock().expect("state").apiserver.clone();
+                if let Some(base) = base {
+                    patched = kluge_controller::patch_webhook(&base, &bundle).is_ok();
+                }
+            }
             let base = state.lock().expect("state").apiserver.clone();
             if let Some(base) = base {
                 let mut guard = state.lock().expect("state");
