@@ -224,12 +224,13 @@ pub fn load_report(snapshot: &LoadSnapshot) -> LoadReport {
         .filter(|job| job.running && job.owner == snapshot.caller)
         .map(gpus)
         .sum();
-    let mine_waiting_gpu_hours = snapshot
+    // The sum of no floats is -0.0.
+    let mine_waiting_gpu_hours = 0.0 + snapshot
         .jobs
         .iter()
         .filter(|job| !job.running && job.owner == snapshot.caller)
         .map(|job| job.on as f64 * job.across as f64 * job.for_hours)
-        .sum();
+        .sum::<f64>();
     let mut waits = Vec::new();
     for (index, job) in snapshot.jobs.iter().enumerate() {
         if job.owner != snapshot.caller {
