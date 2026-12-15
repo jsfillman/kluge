@@ -4,7 +4,7 @@ Do the current ticket and stop. [AGENTS.md](../../AGENTS.md) is the process. The
 
 The current ticket is the first row that is `open` and whose dependencies are all `done`. `blocked-on-cluster` and `later` rows are never current. The statuses are defined in AGENTS.md.
 
-Applied to the rows below, that rule gives this order from here: E23-T1, E23-T2, E24-T1, E24-T2, E24-T10, E24-T3, E24-T11, E24-T4, E24-T12, E24-T5, E24-T13, E24-T15, E24-T6, E24-T7, E25-T5, E24-T8, E25-T1, E25-T2, E25-T6, E24-T17, E24-T9, E26-T1, E26-T2, E10-T3, E22-T3, E19-T7. E10-T3 and E19-T7 sit high on the board and wait on later rows. The reasoning is in [roadmap.md](../spec/roadmap.md) "The live build".
+Applied to the rows below, that rule gives this order from here: E23-T1, E23-T2, E24-T1, E24-T2, E24-T10, E24-T3, E24-T11, E24-T4, E24-T12, E24-T5, E24-T13, E24-T15, E24-T6, E24-T7, E25-T5, E24-T8, E25-T1, E25-T2, E25-T6, E24-T17, E24-T9, E26-T1, E26-T2, E26-T3, E10-T3, E22-T3, E19-T7. E10-T3 and E19-T7 sit high on the board and wait on later rows. The reasoning is in [roadmap.md](../spec/roadmap.md) "The live build".
 
 | Id | Status | Depends | Title |
 | --- | --- | --- | --- |
@@ -91,7 +91,7 @@ Applied to the rows below, that rule gives this order from here: E23-T1, E23-T2,
 | [E21-T4](E21-T4.md) | done | E21-T1, E21-T3, E17-T5 | Priority on the Job |
 | [E22-T1](E22-T1.md) | done | E21-T1, E17-T1 | Load and estimates |
 | [E22-T2](E22-T2.md) | done | E22-T1 | Web page |
-| [E22-T3](E22-T3.md) | open | E22-T2, E10-T3 | Desktop shell |
+| [E22-T3](E22-T3.md) | open | E22-T2, E10-T3, E26-T3 | Desktop shell |
 | [E23-T1](E23-T1.md) | done | E7-T1 | Local cluster |
 | [E23-T2](E23-T2.md) | done | E23-T1 | Controller image |
 | [E24-T1](E24-T1.md) | done | E23-T2, E16-T2 | Read a real response |
@@ -119,6 +119,7 @@ Applied to the rows below, that rule gives this order from here: E23-T1, E23-T2,
 | [E25-T3](E25-T3.md) | later | E24-T9 | Caller identity |
 | [E26-T1](E26-T1.md) | open | E24-T9, E14-T2 | The app bundle |
 | [E26-T2](E26-T2.md) | open | E26-T1, E25-T1 | Menu and load from the live API |
+| [E26-T3](E26-T3.md) | open | E26-T2 | The load window is ST-UI |
 
 ## Epics
 
@@ -150,4 +151,4 @@ Applied to the rows below, that rule gives this order from here: E23-T1, E23-T2,
 | [E23 Local cluster](epics/E23.md) | E23-T1, E23-T2 | Now. Docker Desktop's Kubernetes is running |
 | [E24 The live path](epics/E24.md) | E24-T1 … E24-T16 | The local cluster is up. E8-T3 stays blocked on a real GPU |
 | [E25 The binary by itself](epics/E25.md) | E25-T1 … E25-T3 | Before E24-T9. E25-T3 is `later` |
-| [E26 Mac app](epics/E26.md) | E26-T1, E26-T2 | E24-T9 is done |
+| [E26 Mac app](epics/E26.md) | E26-T1 … E26-T3 | E24-T9 is done |

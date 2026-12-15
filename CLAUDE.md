@@ -7,7 +7,7 @@ AGENTS.md above is the process and it is binding. This file only adds what Claud
 ## Orientation
 
 - The product is `docs/spec/`. The work is `docs/tickets/README.md`. Read the board, take the current ticket, stop when it is done.
-- Rust workspace: `kluge-check` (grammar, checks, rendering), `kluge-cli` (the `kluge` binary), `kluge-controller` (API, webhook, poll loop). Chart in `deploy/kluge`. Mac app in `macos/`.
+- Rust workspace: `kluge-check` (grammar, checks, rendering), `kluge-cli` (the `kluge` binary), `kluge-controller` (API, webhook, poll loop). Chart in `deploy/kluge`. Mac app in `macos/`: a Swift status item, and `macos/kluge-desk`, the load window, which is a separate Cargo workspace drawn with ST-UI.
 - `cli/`, `containers/`, `gui/`, `jobs/`, `k8s/`, `supervisord.conf` are the 2025 Slurm-on-Kubernetes sketches. Historical. Do not extend, do not fix, do not cite. `oai/`, `k8s/misc/`, and `cli/kluge-image.py` are the owner's untracked scratch files. Leave them alone.
 - `main` is still the old sketch. All current work is on `cursor/kluge-readme-b58d` (draft PR #1) until the owner merges it.
 
@@ -19,9 +19,10 @@ cargo test -p kluge-controller --test poll   # one test file
 cargo run -q -p kluge-cli -- run train.py on 8 h100 across 4 for 6h
 helm template kluge deploy/kluge --set pool.gpu=h100 --set team.root=/scratch/kernel-search
 swiftc -o /tmp/KlugeMenu macos/KlugeMenu/main.swift   # compile check only
+cargo test --manifest-path macos/kluge-desk/Cargo.toml  # the load window; needs the ST-UI checkout
 ```
 
-The local cluster scripts (`deploy/local/*.sh`) and `macos/build.sh` do not exist until E23 and E26 create them. The cluster itself already runs.
+ST-UI is the owner's private repository. Its checkout is `~/Documents/repos/jsfillman/simian-terminal/st-ui`, which is `../simian-terminal/st-ui` from here. Read it, depend on it by path, and never copy its source into this public repository or change that checkout.
 
 ## This machine
 

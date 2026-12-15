@@ -6,12 +6,23 @@ The Mac app is a view. It shows what `kluge menu` and `kluge load` print. It has
 
 `macos/build.sh` builds `target/Kluge.app` with `swiftc` and `cargo`. There is no Xcode project and no Swift package.
 
-- `Contents/MacOS/KlugeMenu` is the compiled `macos/KlugeMenu/main.swift`.
+- `Contents/MacOS/KlugeMenu` is the compiled `macos/KlugeMenu/main.swift`. It is the status item.
 - `Contents/MacOS/kluge` is the release `kluge` binary. The shell runs that file. It does not search `PATH`, because an app started from Finder does not have the shell's `PATH`.
+- `Contents/MacOS/kluge-desk` is the load window, built from `macos/kluge-desk`.
 - `Info.plist` sets `LSUIElement`, so there is no Dock icon.
 - The bundle is ad-hoc signed. It is not notarized. Distribution is not specified yet.
 
 The app targets the Mac it is built on. The first build is x86_64 on macOS 13. A universal binary waits for a second builder.
+
+## ST-UI
+
+The load window is drawn with ST-UI, the owner's Skia widget kit, at the owner's direction on 2026-12-14. ST-UI is a private repository with a proprietary license, and this repository is public. So:
+
+- `macos/kluge-desk` is its own Cargo workspace. `cargo test --workspace` at the root does not build it and does not need ST-UI.
+- It depends on ST-UI by path: `../simian-terminal/st-ui` beside this repository's directory. `macos/build.sh` says so when the checkout is missing, and then builds the bundle without the window.
+- No ST-UI source is copied into this repository. `kluge-desk` uses its panels, labels, knobs, and colour tokens through its public API.
+
+The status item stays one Swift file. ST-UI draws windows. It does not draw into the menu bar.
 
 ## The address
 
@@ -23,16 +34,28 @@ Every five seconds the shell runs `kluge menu`. The first line is the title. Eac
 
 ## The load window
 
-The last menu item is `Load`. It opens one window that holds a web view of the page `kluge load --page` prints. With an address, `kluge load` builds its snapshot from `GET /runs` and `GET /pool`. `kluge load --snapshot FILE` still reads a file. The window reloads when it is opened. It has no other control.
+The last menu item but one is `Load`. It starts `kluge-desk` from the bundle, or brings its window forward if it is already open. `Load` and `Quit` are the only items that are not text from `kluge menu`. Neither one changes a run.
 
-`Load` and `Quit` are the only items that are not text from `kluge menu`. Neither one changes a run.
+`kluge-desk` is a view of two commands. Every two seconds it runs `kluge load --json` and, for the selected run, `kluge logs NAME`. It runs the `kluge` beside it in the bundle. It holds no address and makes no request of its own. With an address, `kluge load` builds its snapshot from `GET /runs` and `GET /pool`. `kluge load --snapshot FILE` still reads a file.
+
+The window shows:
+
+- **The pool.** One cell for each GPU, grouped by machine count and size as `GET /pool` reports them. A busy cell takes the colour of its run. The cells are filled in the order of the run list. They show how many GPUs are busy and whose they are. They do not claim which machine a run is on, because the API does not say.
+- **Two gauges.** The share of the pool that is busy, and the share that is the caller's. They are ST-UI knobs used as dials. They do not take the mouse.
+- **The numbers of `kluge load`.** Busy, free, held, the caller's running GPUs and waiting GPU-hours.
+- **The runs.** Name, state, GPUs, age, and for a waiting run its estimated start. A click on a row selects it. Selecting is the only thing a click does.
+- **The selected run.** Its explain line, and the tail of its log.
+
+It has no control that submits, cancels, syncs, attaches, or changes priority. When `kluge load --json` fails, the window says what `kluge` said and keeps the last picture dimmed.
+
+`kluge-desk --png FILE` draws one frame into a PNG and exits without opening a window. `--data FILE` reads the JSON from a file and not from `kluge`. They exist so the drawing can be looked at and tested. A PNG made this way is a rendering. It is not a screenshot and closes no screenshot ticket.
 
 ## Screenshots
 
 `macos/screenshot.sh` starts the app, opens the menu or the window, and writes a PNG with `screencapture`. The terminal that runs it needs the Screen Recording permission. Warp on this Mac has it. The Mac also has to be unlocked with its display awake. A locked screen makes `screencapture` fail with `could not create image from display`. The script checks both and says which one is missing.
 
 - `docs/proofs/E10-T3.png` is the open status item with at least one live run from the local cluster.
-- `docs/proofs/E22-T3.png` is the load window over the same cluster.
+- `docs/proofs/E22-T3.png` is the load window over the same cluster, with at least one running and one waiting run.
 
 ## The mount
 

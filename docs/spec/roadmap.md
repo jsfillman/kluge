@@ -36,7 +36,7 @@ Everything through E22 was proven on a machine with no cluster and no display: p
 1. **E23, the local cluster.** Docker Desktop's Kubernetes, prepared with a tainted pool of simulated GPUs, and a controller image. See [local](local.md).
 2. **E24, the live path.** What a real API server requires of the controller and the chart: a client that reads a real response, a way to reach the API server, permissions, the team volume, a webhook the API server can call, a queue that admits, and run state, logs, and cancel read from live objects. See [cluster](cluster.md) "The controller and the API server". It ends with the first-build acceptance transcript on the local cluster.
 3. **E25, the binary by itself.** Flags that work with no address, and `--fix` that asks the pool instead of assuming one.
-4. **E26, the Mac app.** The bundle, a menu and a load view that read the live API, then the two screenshots that close E10-T3 and E22-T3.
+4. **E26, the Mac app.** The bundle, a menu and a load view that read the live API, the load window drawn with ST-UI, then the two screenshots that close E10-T3 and E22-T3.
 5. **E19-T7, the mount.** macFUSE over the cache, read-only.
 
 The local cluster's GPUs are simulated. E8-T3 stays `blocked-on-cluster` until a node with a real GPU.

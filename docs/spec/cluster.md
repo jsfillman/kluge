@@ -132,13 +132,15 @@ The controller binary serves this API. Researchers do not get a kubeconfig.
 | --- | --- | --- | --- |
 | `POST` | `/check` | `{"text":"<phrases>"}`, or a spec JSON object as `/runs` takes | diagnostic JSON, or `[]` |
 | `POST` | `/runs` | a spec JSON object | `{"name":"<name>"}` when admit accepts it |
-| `GET` | `/runs` | | a JSON array of rows: `name`, `state`, `gpus`, `age`, `explain` |
+| `GET` | `/runs` | | a JSON array of rows: `name`, `state`, `gpus`, `age`, `explain`, `across`, `for` |
 | `GET` | `/runs/<name>/logs` | | the log text |
 | `GET` | `/runs/<name>/explain` | | one diagnostic as JSON |
 | `GET` | `/runs/<name>/attach` | | the pod to attach to |
 | `GET` | `/pool` | | a JSON array of machines: `kind`, `gpus`, `count` |
 | `DELETE` | `/runs/<name>` | | the name. This is cancel |
 | `POST` | `/admit` | an AdmissionReview of a `Run` | an AdmissionReview. A refusal's `status.message` is `{code} {command}` |
+
+In a row, `gpus` is the run's total, `across` is its machine count, and `age` and `for` are seconds. `for` is the wall time the run asked for. A row the controller rebuilt after a restart, from a Job it did not render, has `for` of 0.
 
 A `Run` object's `spec.text` is the sentence. The CRD has no other spec fields, so a hand-written resource cannot add a volume, a capability, or a privileged flag.
 

@@ -23,6 +23,7 @@ A human must be able to re-run the proof command and get the same pass. Prose th
 - Do not skip the red run. A test written after the code does not count.
 - Do not mark a ticket `done` without its proof file in the same change.
 - Do not change phrase letters, verb letters, diagnostic codes, the pod template rules, or the roadmap unless the current ticket says to edit the spec first. Edit the spec, then the tests.
+- Do not copy ST-UI source into this repository. It is private and this repository is public. `macos/kluge-desk` uses it by path. See [docs/spec/desktop.md](docs/spec/desktop.md) "ST-UI".
 - Do not extend the Python under `cli/`. Do not add Go. Do not add a second implementation of a check that already lives in `kluge-check`.
 - Do not build Slinky borrowing, a study policy, or an agent API beyond `--json` while those tickets are not `open`. The Mac app is E26 and is built when its tickets are current.
 - Do not "improve" the grammar, the diagnostics, or the cluster layout while passing a ticket.
@@ -66,7 +67,7 @@ Rust, stable toolchain, one Cargo workspace.
 | --- | --- |
 | `deploy/kluge` | The chart. YAML |
 | `deploy/local` | Scripts and values for the local cluster. Shell and YAML |
-| `macos` | The Mac app. Swift, built by `macos/build.sh` |
+| `macos` | The Mac app, built by `macos/build.sh`. `macos/KlugeMenu` is the Swift status item. `macos/kluge-desk` is the load window: Rust, drawn with ST-UI, its own Cargo workspace outside the one above |
 
 A file under these paths changes only when the current ticket names it.
 
