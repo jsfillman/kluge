@@ -95,3 +95,22 @@ fn admit_allows_a_fitting_run() {
     let parsed: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(parsed["response"]["allowed"], true, "{body}");
 }
+
+/// E26-T2: a row also says how many machines and how long.
+#[test]
+fn a_row_carries_across_and_for() {
+    let addr = serve(context()).unwrap();
+    let spec = resolve(&[], &lex(GOOD).unwrap(), &[]).unwrap();
+    let (status, body) = post(addr, "/runs", &serde_json::to_string(&spec).unwrap());
+    assert_eq!(status, 200, "{body}");
+    let mut stream = TcpStream::connect(addr).unwrap();
+    stream
+        .write_all(b"GET /runs HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    let mut buf = String::new();
+    stream.read_to_string(&mut buf).unwrap();
+    let rows: serde_json::Value = serde_json::from_str(buf.split_once("\r\n\r\n").unwrap().1).unwrap();
+    assert_eq!(rows[0]["name"], "ok", "{rows}");
+    assert_eq!(rows[0]["across"], 1, "{rows}");
+    assert_eq!(rows[0]["for"], 3600, "{rows}");
+}

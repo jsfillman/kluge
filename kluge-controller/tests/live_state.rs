@@ -44,6 +44,8 @@ fn stored(name: &str) -> StoredRun {
         gpus: 1,
         started: std::time::SystemTime::now(),
         explain: "0 of 2 machines are free".to_string(),
+        across: 1,
+        wall: 0,
     }
 }
 

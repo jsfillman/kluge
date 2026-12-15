@@ -88,6 +88,10 @@ pub struct StoredRun {
     pub gpus: u64,
     pub started: std::time::SystemTime,
     pub explain: String,
+    /// The machine count.
+    pub across: u32,
+    /// The wall time asked for, in seconds. 0 when it is not known.
+    pub wall: u64,
 }
 
 pub struct State {
@@ -394,6 +398,14 @@ fn rebuild_runs(state: &mut State, live: &Live) {
             gpus,
             started: std::time::SystemTime::now(),
             explain: String::new(),
+            across: if jobset {
+                item.pointer("/spec/replicatedJobs/0/replicas")
+                    .and_then(|value| value.as_u64())
+                    .unwrap_or(1) as u32
+            } else {
+                1
+            },
+            wall: 0,
         });
     }
 }
@@ -749,6 +761,8 @@ fn push_run(state: &mut State, spec: &Spec, yaml: String, explain: String) {
         gpus: u64::from(per) * u64::from(spec.across.max(1)),
         started: std::time::SystemTime::now(),
         explain,
+        across: spec.across.max(1),
+        wall: spec.duration.map(|wall| wall.as_secs()).unwrap_or(0),
     });
 }
 
@@ -810,6 +824,8 @@ fn runs_json(runs: &[StoredRun]) -> String {
                 "gpus": run.gpus,
                 "age": age,
                 "explain": run.explain,
+                "across": run.across,
+                "for": run.wall,
             })
         })
         .collect();

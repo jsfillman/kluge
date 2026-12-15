@@ -88,6 +88,8 @@ fn controller(base: &str) -> Handle {
                 gpus: 1,
                 started: std::time::SystemTime::now(),
                 explain: String::new(),
+                across: 1,
+                wall: 0,
             });
         }
     }

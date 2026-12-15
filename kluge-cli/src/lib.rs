@@ -429,14 +429,14 @@ pub fn main_with(args: &[String], api: Option<&str>) -> (i32, String) {
 
 fn main_buffered(args: &[String], api: Option<&str>) -> (i32, String) {
     if args.get(1).map(String::as_str) == Some("menu") {
-        return menu_command(args);
+        return menu_command(args, api);
     }
     if args.get(1).map(String::as_str) == Some("complete") {
         let offered = complete(&args[1..], &[], &[], &[], &[]);
         return (0, offered.join("\n"));
     }
     if args.get(1).map(String::as_str) == Some("load") {
-        return load_command(args);
+        return load_command(args, api);
     }
     if args.get(1).map(String::as_str) == Some("files") {
         return files_command(args, api);
@@ -552,22 +552,114 @@ fn walk_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) -> Resul
     Ok(())
 }
 
-fn load_command(args: &[String]) -> (i32, String) {
-    let Some(flag) = args.iter().position(|arg| arg == "--snapshot") else {
-        return (1, "load needs a snapshot".to_string());
+/// The age cap `kluge load` plans with until the API reports the queue's.
+const LOAD_AGE_CAP_MINUTES: u64 = 60;
+
+fn load_command(args: &[String], api: Option<&str>) -> (i32, String) {
+    let json = args.iter().any(|arg| arg == "--json");
+    let page = args.iter().any(|arg| arg == "--page");
+    let (snapshot, pool, runs) = if let Some(flag) = args.iter().position(|arg| arg == "--snapshot") {
+        let Some(path) = args.get(flag + 1) else {
+            return (1, "load needs a snapshot".to_string());
+        };
+        let text = match std::fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(err) => return (1, err.to_string()),
+        };
+        match serde_json::from_str::<kluge_check::LoadSnapshot>(&text) {
+            Ok(snapshot) => (snapshot, serde_json::json!([]), serde_json::json!([])),
+            Err(err) => return (1, err.to_string()),
+        }
+    } else if let Some(base) = api {
+        match live_snapshot(base) {
+            Ok(found) => found,
+            Err(err) => return (1, err),
+        }
+    } else {
+        return (1, "load needs a cluster".to_string());
     };
-    let Some(path) = args.get(flag + 1) else {
-        return (1, "load needs a snapshot".to_string());
+    let report = kluge_check::load_report(&snapshot);
+    if json {
+        let waits: Vec<_> = report
+            .waits
+            .iter()
+            .map(|wait| {
+                serde_json::json!({
+                    "name": wait.name,
+                    "startHours": wait.start_hours,
+                    "completionHours": wait.completion_hours,
+                })
+            })
+            .collect();
+        let value = serde_json::json!({
+            "pool": pool,
+            "cluster": { "busy": report.busy, "free": report.free, "held": report.held },
+            "mine": { "running": report.mine_running, "waitingGpuHours": report.mine_waiting_gpu_hours },
+            "waits": waits,
+            "runs": runs,
+        });
+        return (0, value.to_string());
+    }
+    if page {
+        return (0, kluge_check::load_page(&report));
+    }
+    (0, kluge_check::format_load(&report))
+}
+
+/// The snapshot `kluge load` plans from, read from `GET /runs` and
+/// `GET /pool`, with the two bodies as they came. Every run is the
+/// caller's until the API knows its caller.
+fn live_snapshot(base: &str) -> Result<(kluge_check::LoadSnapshot, serde_json::Value, serde_json::Value), String> {
+    let read = |path: &str| -> Result<serde_json::Value, String> {
+        match api_call(base, "GET", path, "")? {
+            (200, body) => serde_json::from_str(&body).map_err(|err| err.to_string()),
+            (status, body) => Err(format!("{status} {body}")),
+        }
     };
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(err) => return (1, err.to_string()),
-    };
-    let snapshot: kluge_check::LoadSnapshot = match serde_json::from_str(&text) {
-        Ok(snapshot) => snapshot,
-        Err(err) => return (1, err.to_string()),
-    };
-    (0, kluge_check::format_load(&kluge_check::load_report(&snapshot)))
+    let runs = read("/runs")?;
+    let pool = read("/pool")?;
+    let number = |row: &serde_json::Value, key: &str| row.get(key).and_then(|item| item.as_u64()).unwrap_or(0);
+    let pool_gpus = pool
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|machine| number(machine, "gpus") * number(machine, "count"))
+        .sum::<u64>() as u32;
+    let caller = "me".to_string();
+    let jobs = runs
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|row| {
+            let running = match row.get("state").and_then(|item| item.as_str()) {
+                Some("running") => true,
+                Some("pending") => false,
+                _ => return None,
+            };
+            let across = number(row, "across").max(1);
+            let age = number(row, "age");
+            Some(kluge_check::LoadJob {
+                name: row.get("name").and_then(|item| item.as_str()).unwrap_or("").to_string(),
+                owner: caller.clone(),
+                on: (number(row, "gpus") / across) as u32,
+                across: across as u32,
+                for_hours: number(row, "for") as f64 / 3600.0,
+                elapsed_hours: if running { age as f64 / 3600.0 } else { 0.0 },
+                running,
+                waited_minutes: if running { 0 } else { age / 60 },
+            })
+        })
+        .collect();
+    Ok((
+        kluge_check::LoadSnapshot {
+            pool_gpus,
+            caller,
+            age_cap_minutes: LOAD_AGE_CAP_MINUTES,
+            jobs,
+        },
+        pool,
+        runs,
+    ))
 }
 
 fn files_command(args: &[String], api: Option<&str>) -> (i32, String) {
@@ -637,18 +729,15 @@ fn fetch_command(args: &[String], api: Option<&str>) -> (i32, String) {
     }
 }
 
-fn menu_command(args: &[String]) -> (i32, String) {
+fn menu_command(args: &[String], api: Option<&str>) -> (i32, String) {
     let screen = args.iter().position(|arg| arg == "--screen");
     let Some(index) = screen else {
-        return (
-            0,
-            Menu::from_screen(Screen {
-                rows: Vec::new(),
-                explain: String::new(),
-                outputs: Vec::new(),
-            })
-            .render(),
-        );
+        let screen = api.and_then(live_screen).unwrap_or(Screen {
+            rows: Vec::new(),
+            explain: String::new(),
+            outputs: Vec::new(),
+        });
+        return (0, Menu::from_screen(screen).render());
     };
     let Some(path) = args.get(index + 1) else {
         return (1, "menu needs a screen file".to_string());
@@ -661,6 +750,26 @@ fn menu_command(args: &[String]) -> (i32, String) {
         Ok(menu) => (0, menu.render()),
         Err(err) => (1, err),
     }
+}
+
+/// The screen of the live API: a status row for each run of `GET /runs`.
+/// The explain line is the one run's, when there is one run. An API that
+/// does not answer is no screen, which the menu shows as `kluge 0`.
+fn live_screen(base: &str) -> Option<Screen> {
+    let (200, body) = api_call(base, "GET", "/runs", "").ok()? else {
+        return None;
+    };
+    let rows: Vec<serde_json::Value> = serde_json::from_str(&body).ok()?;
+    let text = |row: &serde_json::Value, key: &str| row.get(key).and_then(|item| item.as_str()).unwrap_or("").to_string();
+    let number = |row: &serde_json::Value, key: &str| row.get(key).and_then(|item| item.as_u64()).unwrap_or(0);
+    Some(Screen {
+        rows: rows
+            .iter()
+            .map(|row| format!("{} {} {} {}", text(row, "name"), text(row, "state"), number(row, "gpus"), number(row, "age")))
+            .collect(),
+        explain: if rows.len() == 1 { text(&rows[0], "explain") } else { String::new() },
+        outputs: Vec::new(),
+    })
 }
 
 fn main_api(args: &[String], base: &str) -> (i32, String) {

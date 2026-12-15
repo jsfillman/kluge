@@ -55,7 +55,7 @@ Start is the GPU-time ahead of that job in the bands it cannot jump, divided by 
 
 `kluge load --json` prints the same numbers as one JSON object, for the load window and for agents: `pool`, the machines as `GET /pool` gives them, `cluster` with `busy`, `free`, and `held`, `mine` with `running` and `waitingGpuHours`, `waits` with `name`, `startHours`, and `completionHours`, and `runs`, the rows of `GET /runs`.
 
-Until the API knows its caller, which is E25-T3, every run is the caller's.
+Until the API knows its caller, which is E25-T3, every run is the caller's. Until the API reports the queue's age cap, `kluge load` plans with 60 minutes. A finished run is in `runs` and in no other block.
 
 The same numbers are the web page. It is a view. It does not submit, cancel, or change priority. The desktop shell around that page is the load window in [desktop](desktop.md).
 
