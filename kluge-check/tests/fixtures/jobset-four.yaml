@@ -66,7 +66,7 @@ spec:
                   fieldRef:
                     fieldPath: metadata.labels['jobset.sigs.k8s.io/job-index']
               - name: MASTER_ADDR
-                value: "ablation-0"
+                value: "ablation-workers-0-0.ablation"
               - name: MASTER_PORT
                 value: "29500"
               resources:
@@ -111,7 +111,7 @@ metadata:
   name: ablation-kluge
 data:
   hosts: |
-    ablation-0
-    ablation-1
-    ablation-2
-    ablation-3
+    ablation-workers-0-0.ablation
+    ablation-workers-1-0.ablation
+    ablation-workers-2-0.ablation
+    ablation-workers-3-0.ablation

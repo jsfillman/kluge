@@ -49,7 +49,7 @@ spec:
         - name: LOCAL_RANK
           value: "0"
         - name: MASTER_ADDR
-          value: "ablation-0"
+          value: "localhost"
         - name: MASTER_PORT
           value: "29500"
         resources:
@@ -94,4 +94,4 @@ metadata:
   name: ablation-kluge
 data:
   hosts: |
-    ablation-0
+    localhost

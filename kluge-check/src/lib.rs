@@ -859,9 +859,19 @@ fn render_configmap(spec: &Spec) -> String {
 
 fn hosts_text(name: &str, across: u32) -> String {
     (0..across.max(1))
-        .map(|index| format!("{name}-{index}"))
+        .map(|index| host_name(name, across, index))
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// A name a pod of the run can resolve: JobSet's pod name under its
+/// headless service, or localhost when there is one pod.
+fn host_name(name: &str, across: u32, index: u32) -> String {
+    if across > 1 {
+        format!("{name}-workers-{index}-0.{name}")
+    } else {
+        "localhost".to_string()
+    }
 }
 
 const LAUNCH: &str = r#"#!/bin/bash
@@ -939,7 +949,7 @@ fn write_allocation_env(body: &mut String, i2: &str, i4: &str, spec: &Spec, job:
         ("RANK", index.clone()),
         ("WORLD_SIZE", Some(nodes)),
         ("LOCAL_RANK", index),
-        ("MASTER_ADDR", Some(format!("{job}-0"))),
+        ("MASTER_ADDR", Some(host_name(job, spec.across, 0))),
         ("MASTER_PORT", Some("29500".to_string())),
     ];
     for (key, value) in pairs {

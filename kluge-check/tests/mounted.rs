@@ -8,9 +8,9 @@ fn yaml(text: &str) -> String {
 fn hosts_list_every_index() {
     let yaml = yaml("run train.py\non 1 h100\nacross 3\nfor 1h\nname sample\n");
     assert!(yaml.contains("mountPath: /kluge/hosts"), "{yaml}");
-    assert!(yaml.contains("sample-0"), "{yaml}");
-    assert!(yaml.contains("sample-1"), "{yaml}");
-    assert!(yaml.contains("sample-2"), "{yaml}");
+    assert!(yaml.contains("sample-workers-0-0.sample"), "{yaml}");
+    assert!(yaml.contains("sample-workers-1-0.sample"), "{yaml}");
+    assert!(yaml.contains("sample-workers-2-0.sample"), "{yaml}");
     assert!(!yaml.contains("script: |"), "{yaml}");
 }
 
@@ -30,5 +30,5 @@ fn one_line_run_has_no_script_file() {
     assert!(yaml.contains("- \"train.py\"\n"), "{yaml}");
     assert!(!yaml.contains("mountPath: /kluge/script"), "{yaml}");
     assert!(!yaml.contains("script: |"), "{yaml}");
-    assert!(yaml.contains("sample-0"), "{yaml}");
+    assert!(yaml.contains("    localhost\n"), "{yaml}");
 }

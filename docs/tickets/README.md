@@ -102,7 +102,7 @@ Applied to the rows below, that rule gives this order from here: E23-T1, E23-T2,
 | [E24-T4](E24-T4.md) | done | E24-T2 | A webhook the API server can call |
 | [E24-T12](E24-T12.md) | done | E24-T4, E2-T3 | The server repeats the invariants |
 | [E24-T5](E24-T5.md) | done | E24-T3, E24-T4 | Kueue admits what Kluge renders |
-| [E24-T13](E24-T13.md) | open | E24-T5 | The host names resolve |
+| [E24-T13](E24-T13.md) | done | E24-T5 | The host names resolve |
 | [E24-T6](E24-T6.md) | open | E24-T5, E18-T3 | Run state from live objects |
 | [E24-T7](E24-T7.md) | open | E24-T6, E17-T2 | Logs from the pod |
 | [E24-T8](E24-T8.md) | open | E24-T6 | Cancel deletes |

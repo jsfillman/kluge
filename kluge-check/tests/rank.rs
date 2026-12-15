@@ -35,8 +35,43 @@ fn many_pods_read_the_jobset_index() {
         );
     }
     assert!(yaml.contains("out/$(RANK).txt"), "{yaml}");
-    assert!(env_after(&yaml, "MASTER_ADDR").contains("value: \"sample-0\""), "{yaml}");
+    assert!(env_after(&yaml, "MASTER_ADDR").contains("value: \"sample-workers-0-0.sample\""), "{yaml}");
     assert!(env_after(&yaml, "MASTER_PORT").contains("value: \"29500\""), "{yaml}");
     assert!(env_after(&yaml, "WORLD_SIZE").contains("value: \"4\""), "{yaml}");
     assert!(env_after(&yaml, "SLURM_NNODES").contains("value: \"4\""), "{yaml}");
+}
+
+fn hosts_of(yaml: &str) -> Vec<String> {
+    let start = yaml.find("  hosts: |\n").expect("hosts key") + "  hosts: |\n".len();
+    yaml[start..]
+        .lines()
+        .take_while(|line| line.starts_with("    "))
+        .map(|line| line.trim().to_string())
+        .collect()
+}
+
+#[test]
+fn one_machine_is_localhost() {
+    let spec = read_sbatch("#SBATCH --job-name=sample\n#SBATCH --time=01:00:00\necho hi\n").unwrap();
+    let yaml = render_workload(&spec);
+    assert_eq!(hosts_of(&yaml), ["localhost"], "{yaml}");
+    assert!(env_after(&yaml, "MASTER_ADDR").contains("value: \"localhost\""), "{yaml}");
+}
+
+#[test]
+fn many_machines_are_the_jobset_pod_names() {
+    let spec = read_sbatch(
+        "#SBATCH --job-name=sample\n#SBATCH --nodes=2\n#SBATCH --gpus-per-node=h100:8\n#SBATCH --time=01:00:00\necho hi\n",
+    )
+    .unwrap();
+    let yaml = render_workload(&spec);
+    assert_eq!(
+        hosts_of(&yaml),
+        ["sample-workers-0-0.sample", "sample-workers-1-0.sample"],
+        "{yaml}"
+    );
+    assert!(
+        env_after(&yaml, "MASTER_ADDR").contains("value: \"sample-workers-0-0.sample\""),
+        "{yaml}"
+    );
 }

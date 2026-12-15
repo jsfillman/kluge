@@ -23,7 +23,6 @@ fn job_one_matches_fixture() {
 }
 
 #[test]
-#[test]
 fn assignment_sets_the_queue_and_priority() {
     let main = render_assigned(&spec(""), "kluge", 10);
     assert!(main.contains("kueue.x-k8s.io/queue-name: kluge\n"), "{main}");
@@ -36,6 +35,7 @@ fn assignment_sets_the_queue_and_priority() {
     assert!(jobset.contains("kueue.x-k8s.io/priority: \"1\""), "{jobset}");
 }
 
+#[test]
 fn jobset_four_matches_fixture() {
     let expected = include_str!("fixtures/jobset-four.yaml");
     let rendered = render_workload(&spec("across 4\n"));
