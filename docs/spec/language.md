@@ -62,6 +62,10 @@ Later layers win.
 2. A `*.kluge` file named on the command.
 3. Phrases typed after `kluge run`.
 
+The `Klugefile` is the one in the directory `kluge` is run from, or else the nearest one in a directory above it. A project keeps it at the repo root, so a command typed anywhere in the repo finds it.
+
+A `*.sbatch` file is layer 2, as a `*.kluge` file is. Its headers are its phrases. The `Klugefile` supplies what the headers do not say, which is at least the image, and phrases typed after the file name override both. A header that asks for GPUs without a type, such as `--gres=gpu:4`, keeps the type the `Klugefile` names.
+
 When the command overrides the file, the submit output says which phrase moved. A phrase set twice in the same layer is an error that quotes both places.
 
 A `Klugefile`:

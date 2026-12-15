@@ -1899,6 +1899,92 @@ pub fn resolve(
     Ok(spec)
 }
 
+/// The layers around a spec that is already read, such as an `#SBATCH` file:
+/// the `Klugefile` under it, and the typed phrases over it. What the middle
+/// spec sets wins over the `Klugefile`. A GPU request with no type keeps the
+/// type the `Klugefile` names.
+pub fn resolve_over(klugefile: &[Phrase], middle: Spec, cli: &[Phrase]) -> Result<Spec, ResolveError> {
+    let mut origin: Vec<(&'static str, Layer)> = Vec::new();
+    let mut spec = Spec {
+        run: Vec::new(),
+        script: None,
+        ..middle.clone()
+    };
+    spec.on = None;
+    spec.across = 1;
+    spec.duration = None;
+    spec.image = None;
+    spec.name = None;
+    spec.into = None;
+    spec.with = Vec::new();
+    spec.team = None;
+    spec.dir = None;
+    spec.project = None;
+    apply(&mut spec, &mut origin, klugefile, Layer::Klugefile)?;
+    let mut take = |name: &'static str| {
+        if let Some(slot) = origin.iter_mut().find(|(known, _)| *known == name) {
+            slot.1 = Layer::File;
+        } else {
+            origin.push((name, Layer::File));
+        }
+    };
+    if !middle.run.is_empty() || middle.script.is_some() {
+        spec.run = middle.run;
+        spec.script = middle.script;
+        take("run");
+    }
+    if let Some(mut shape) = middle.on {
+        if shape.kind.is_empty() {
+            if let Some(under) = &spec.on {
+                shape.kind = under.kind.clone();
+            }
+        }
+        spec.on = Some(shape);
+        take("on");
+    }
+    if middle.across != 1 {
+        spec.across = middle.across;
+        take("across");
+    }
+    if middle.duration.is_some() {
+        spec.duration = middle.duration;
+        take("for");
+    }
+    if middle.image.is_some() {
+        spec.image = middle.image;
+        take("use");
+    }
+    if middle.name.is_some() {
+        spec.name = middle.name;
+        take("name");
+    }
+    if middle.into.is_some() {
+        spec.into = middle.into;
+        take("into");
+    }
+    if !middle.with.is_empty() {
+        spec.with = middle.with;
+        take("with");
+    }
+    if middle.team.is_some() {
+        spec.team = middle.team;
+        take("team");
+    }
+    if middle.dir.is_some() {
+        spec.dir = middle.dir;
+        take("dir");
+    }
+    if middle.project.is_some() {
+        spec.project = middle.project;
+        take("project");
+    }
+    apply(&mut spec, &mut origin, cli, Layer::Cli)?;
+    if spec.run.is_empty() && spec.script.is_none() {
+        return Err(ResolveError::MissingRun);
+    }
+    Ok(spec)
+}
+
 fn apply(
     spec: &mut Spec,
     origin: &mut Vec<(&'static str, Layer)>,

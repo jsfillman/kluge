@@ -1090,13 +1090,19 @@ fn local_diagnostics(args: &[String]) -> Vec<kluge_check::Diagnostic> {
     let Some(head) = rest.first() else {
         return kluge_check::check_local_layers("", "", "");
     };
+    let base = klugefile_text();
     if head.ends_with(".sbatch") {
         let text = std::fs::read_to_string(head).unwrap_or_default();
-        return kluge_check::check_local_sbatch(&text);
+        let mut found = kluge_check::check_local_sbatch(&text);
+        // The other layers may say how long.
+        if parse_run(rest).is_ok_and(|spec| spec.duration.is_some()) {
+            found.retain(|item| !(item.code == kluge_check::Code::ParseDuration && item.message == "for is missing"));
+        }
+        return found;
     }
     if head.ends_with(".kluge") {
         let text = std::fs::read_to_string(head).unwrap_or_default();
-        return kluge_check::check_local_layers("", &text, "");
+        return kluge_check::check_local_layers(&base, &text, "");
     }
     let mut text = format!("run {head}\n");
     let mut index = 1;
@@ -1111,7 +1117,7 @@ fn local_diagnostics(args: &[String]) -> Vec<kluge_check::Diagnostic> {
         }
         text.push('\n');
     }
-    kluge_check::check_local_layers("", &text, "")
+    kluge_check::check_local_layers(&base, &text, "")
 }
 
 pub fn submit_body(args: &[String], env: &[(&str, &str)]) -> Result<String, String> {
@@ -1156,11 +1162,26 @@ fn unmatched_verb(token: &str) -> String {
     }
 }
 
+/// The text of the `Klugefile` in the current directory, or the nearest
+/// one above it. Empty when there is none.
+fn klugefile_text() -> String {
+    let Ok(start) = std::env::current_dir() else {
+        return String::new();
+    };
+    start
+        .ancestors()
+        .find_map(|dir| std::fs::read_to_string(dir.join("Klugefile")).ok())
+        .unwrap_or_default()
+}
+
 fn parse_run(args: &[String]) -> Result<Spec, String> {
     let head = args.first().ok_or_else(|| "run is missing".to_string())?;
+    let base = lex(&klugefile_text()).map_err(|err| format!("Klugefile: {err:?}"))?;
     if head.ends_with(".sbatch") {
         let text = std::fs::read_to_string(head).map_err(|err| err.to_string())?;
-        let mut spec = read_sbatch(&text).map_err(|err| format!("{}: {}", err.line, err.text))?;
+        let read = read_sbatch(&text).map_err(|err| format!("{}: {}", err.line, err.text))?;
+        let cli = phrase_lines(&args[1..])?;
+        let mut spec = kluge_check::resolve_over(&base, read, &cli).map_err(|err| format!("{err:?}"))?;
         if spec.dir.is_none() {
             if let Some(parent) = std::path::Path::new(head).parent() {
                 if !parent.as_os_str().is_empty() {
@@ -1174,12 +1195,12 @@ fn parse_run(args: &[String]) -> Result<Spec, String> {
         let text = std::fs::read_to_string(head).map_err(|err| err.to_string())?;
         let file = lex(&text).map_err(|err| format!("{err:?}"))?;
         let cli = phrase_lines(&args[1..])?;
-        return resolve(&[], &file, &cli).map_err(|err| format!("{err:?}"));
+        return resolve(&base, &file, &cli).map_err(|err| format!("{err:?}"));
     }
     let mut lines = vec![format!("run {head}")];
     lines.extend(phrase_lines(&args[1..])?.into_iter().map(|phrase| format!("{} {}", phrase.name, phrase.value)));
     let phrases = lex(&lines.join("\n")).map_err(|err| format!("{err:?}"))?;
-    resolve(&[], &[], &phrases).map_err(|err| format!("{err:?}"))
+    resolve(&base, &[], &phrases).map_err(|err| format!("{err:?}"))
 }
 
 fn phrase_lines(args: &[String]) -> Result<Vec<Phrase>, String> {

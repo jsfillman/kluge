@@ -4,7 +4,7 @@ Do the current ticket and stop. [AGENTS.md](../../AGENTS.md) is the process. The
 
 The current ticket is the first row that is `open` and whose dependencies are all `done`. `blocked-on-cluster` and `later` rows are never current. The statuses are defined in AGENTS.md.
 
-Applied to the rows below, that rule gives this order from here: E23-T1, E23-T2, E24-T1, E24-T2, E24-T10, E24-T3, E24-T11, E24-T4, E24-T12, E24-T5, E24-T13, E24-T15, E24-T6, E24-T7, E25-T5, E24-T8, E25-T1, E25-T2, E24-T9, E26-T1, E26-T2, E10-T3, E22-T3, E19-T7. E10-T3 and E19-T7 sit high on the board and wait on later rows. The reasoning is in [roadmap.md](../spec/roadmap.md) "The live build".
+Applied to the rows below, that rule gives this order from here: E23-T1, E23-T2, E24-T1, E24-T2, E24-T10, E24-T3, E24-T11, E24-T4, E24-T12, E24-T5, E24-T13, E24-T15, E24-T6, E24-T7, E25-T5, E24-T8, E25-T1, E25-T2, E25-T6, E24-T9, E26-T1, E26-T2, E10-T3, E22-T3, E19-T7. E10-T3 and E19-T7 sit high on the board and wait on later rows. The reasoning is in [roadmap.md](../spec/roadmap.md) "The live build".
 
 | Id | Status | Depends | Title |
 | --- | --- | --- | --- |
@@ -109,11 +109,12 @@ Applied to the rows below, that rule gives this order from here: E23-T1, E23-T2,
 | [E25-T5](E25-T5.md) | done | E24-T7 | The stream prints each line once and ends |
 | [E24-T8](E24-T8.md) | done | E24-T6 | Cancel deletes |
 | [E24-T16](E24-T16.md) | later | E24-T8 | A cancel survives a restart, and a name in use is refused |
-| [E24-T9](E24-T9.md) | open | E24-T7, E24-T8, E24-T13, E25-T2 | First-build acceptance on the local cluster |
+| [E24-T9](E24-T9.md) | open | E24-T7, E24-T8, E24-T13, E25-T2, E25-T6 | First-build acceptance on the local cluster |
 | [E24-T14](E24-T14.md) | later | E24-T9 | Kueue reads the priority |
 | [E25-T1](E25-T1.md) | done | E3-T2, E13-T4 | Flags without an address |
 | [E25-T2](E25-T2.md) | done | E25-T1, E24-T2 | `--fix` asks the pool |
 | [E25-T4](E25-T4.md) | later | E25-T2 | A typed command takes arguments |
+| [E25-T6](E25-T6.md) | done | E25-T2 | The binary reads the Klugefile |
 | [E25-T3](E25-T3.md) | later | E24-T9 | Caller identity |
 | [E26-T1](E26-T1.md) | open | E24-T9, E14-T2 | The app bundle |
 | [E26-T2](E26-T2.md) | open | E26-T1, E25-T1 | Menu and load from the live API |
