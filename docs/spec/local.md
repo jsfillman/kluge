@@ -55,7 +55,7 @@ This is the local cluster's shared filesystem and nothing more. It is not the ca
 
 ## Install
 
-`deploy/local/image.sh` builds `kluge-controller:dev` for `linux/amd64` and makes it available to the nodes. Whether the nodes can pull an image straight from Docker Desktop's image store is not yet known. If they cannot, the script imports it into each node with `ctr`. E23-T2 records which.
+`deploy/local/image.sh` builds `kluge-controller:dev` for `linux/amd64` and makes it available to the nodes. The nodes cannot pull from Docker Desktop's image store, so the script saves the image and imports it into each node with `ctr`.
 
 `deploy/local/install.sh` installs the chart with `deploy/local/values.yaml` and applies the team volume.
 

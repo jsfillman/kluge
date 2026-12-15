@@ -9,3 +9,6 @@ image:
   requireDigest: false
 webhook:
   caBundle: ""
+controller:
+  image: kluge-controller:latest
+  pullPolicy: IfNotPresent

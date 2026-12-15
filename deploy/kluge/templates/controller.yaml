@@ -21,7 +21,8 @@ spec:
           effect: NoSchedule
       containers:
         - name: controller
-          image: kluge-controller:latest
+          image: {{ .Values.controller.image | quote }}
+          imagePullPolicy: {{ .Values.controller.pullPolicy }}
           ports:
             - name: http
               containerPort: 8080
