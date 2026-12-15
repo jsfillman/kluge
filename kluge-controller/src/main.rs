@@ -50,6 +50,15 @@ fn main() {
     let material = mint_webhook();
     println!("{}", material.ca_bundle);
     let handle = open_on(&bind, context).expect("listen");
+    {
+        let mut state = handle.state.lock().expect("state");
+        if let Ok(claim) = std::env::var("KLUGE_TEAM_CLAIM") {
+            state.cluster.site.claim = claim;
+        }
+        if let Ok(memory) = std::env::var("KLUGE_TEAM_MEMORY") {
+            state.cluster.site.memory = memory;
+        }
+    }
     let webhook = std::env::var("KLUGE_WEBHOOK_LISTEN").unwrap_or_else(|_| "0.0.0.0:8443".to_string());
     open_tls(&webhook, &material, std::sync::Arc::clone(&handle.state)).expect("webhook");
     if let Ok(base) = std::env::var("KLUGE_APISERVER") {

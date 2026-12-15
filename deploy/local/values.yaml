@@ -4,6 +4,7 @@ pool:
 team:
   root: /scratch/kluge
   maxGpus: 8
+  memory: 256Mi
 controller:
   image: kluge-controller:dev
   nodeSelector:

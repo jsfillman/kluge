@@ -72,6 +72,7 @@ pub fn reconcile(run: &Run, store: &mut Store) {
 pub struct MemoryCluster {
     pub created: Vec<String>,
     pub deleted: Vec<String>,
+    pub site: kluge_check::Site,
 }
 
 pub struct StoredRun {
@@ -176,9 +177,13 @@ pub fn sync(run: &Run, cluster: &mut MemoryCluster) -> bool {
     if cluster.created.iter().any(|yaml| yaml.contains(&marker)) {
         return true;
     }
+    let site = kluge_check::Site {
+        root: Some(run.fs.root.clone()),
+        ..cluster.site.clone()
+    };
     cluster
         .created
-        .push(kluge_check::render_workload(&run.spec));
+        .push(kluge_check::render_at(&run.spec, "kluge", 0, &site));
     let _ = name;
     true
 }

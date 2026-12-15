@@ -1,0 +1,103 @@
+# The local cluster's shared filesystem. See docs/spec/local.md "Storage".
+# A small NFSv4 server on the control-plane node, and the ReadWriteMany
+# claim named team that every run pod and the controller mount.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: team-backing
+  namespace: kluge
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: standard
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: team-volume
+  namespace: kluge
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: team-volume
+  template:
+    metadata:
+      labels:
+        app: team-volume
+    spec:
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: ""
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+      containers:
+        - name: nfs
+          image: itsthenetwork/nfs-server-alpine:12
+          securityContext:
+            privileged: true
+          env:
+            - name: SHARED_DIRECTORY
+              value: /exports
+          ports:
+            - name: nfs
+              containerPort: 2049
+          volumeMounts:
+            - name: backing
+              mountPath: /exports
+      volumes:
+        - name: backing
+          persistentVolumeClaim:
+            claimName: team-backing
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: team-volume
+  namespace: kluge
+spec:
+  # A fixed address: the kubelet mounts NFS from the node and cannot
+  # resolve a cluster DNS name.
+  clusterIP: 10.96.200.2
+  selector:
+    app: team-volume
+  ports:
+    - name: nfs
+      port: 2049
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: kluge-team
+spec:
+  capacity:
+    storage: 2Gi
+  accessModes: ["ReadWriteMany"]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    name: team
+    namespace: kluge
+  mountOptions:
+    - nfsvers=4
+  nfs:
+    server: 10.96.200.2
+    path: /
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: team
+  namespace: kluge
+spec:
+  accessModes: ["ReadWriteMany"]
+  storageClassName: ""
+  volumeName: kluge-team
+  resources:
+    requests:
+      storage: 2Gi

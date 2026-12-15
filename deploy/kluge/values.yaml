@@ -3,6 +3,8 @@ pool:
 team:
   root: /scratch/kernel-search
   names: []
+  claim: team
+  memory: 16Gi
   maxWall: 8h
   maxGpus: 8
 image:

@@ -660,10 +660,31 @@ pub fn render_workload(spec: &Spec) -> String {
     render_assigned(spec, "kluge", 0)
 }
 
+#[derive(Clone, Debug)]
+pub struct Site {
+    pub root: Option<String>,
+    pub claim: String,
+    pub memory: String,
+}
+
+impl Default for Site {
+    fn default() -> Self {
+        Site {
+            root: None,
+            claim: "team".to_string(),
+            memory: "16Gi".to_string(),
+        }
+    }
+}
+
 pub fn render_assigned(spec: &Spec, queue: &str, priority: i64) -> String {
+    render_at(spec, queue, priority, &Site::default())
+}
+
+pub fn render_at(spec: &Spec, queue: &str, priority: i64, site: &Site) -> String {
     let name = spec.name.as_deref().unwrap_or("kluge");
     let deadline = spec.duration.map(|d| d.as_secs()).unwrap_or(0);
-    let pod = pod_template(spec, if spec.across <= 1 { 6 } else { 12 });
+    let pod = pod_template(spec, if spec.across <= 1 { 6 } else { 12 }, site);
     let job = if spec.across <= 1 {
         format!(
             "apiVersion: batch/v1\nkind: Job\nmetadata:\n  name: {name}\n  labels:\n    kueue.x-k8s.io/queue-name: {queue}\n    kueue.x-k8s.io/priority: \"{priority}\"\nspec:\n  suspend: true\n  activeDeadlineSeconds: {deadline}\n  template:\n    spec:\n{pod}"
@@ -677,7 +698,7 @@ pub fn render_assigned(spec: &Spec, queue: &str, priority: i64) -> String {
     format!("{job}---\n{}", render_configmap(spec))
 }
 
-fn pod_template(spec: &Spec, indent: usize) -> String {
+fn pod_template(spec: &Spec, indent: usize, site: &Site) -> String {
     let i = " ".repeat(indent);
     let i2 = " ".repeat(indent + 2);
     let i4 = " ".repeat(indent + 4);
@@ -705,7 +726,7 @@ fn pod_template(spec: &Spec, indent: usize) -> String {
             body.push_str(&format!("{i2}- {arg}\n"));
         }
     }
-    let memory = spec.memory.clone().unwrap_or_else(|| "16Gi".to_string());
+    let memory = spec.memory.clone().unwrap_or_else(|| site.memory.clone());
     let shm = shm_size(&memory);
     let job = spec.name.as_deref().unwrap_or("kluge");
     body.push_str(&format!("{i2}env:\n"));
@@ -752,8 +773,9 @@ fn pod_template(spec: &Spec, indent: usize) -> String {
         body.push_str(&format!("{i6}{device}: \"1\"\n"));
     }
     body.push_str(&format!("{i2}volumeMounts:\n"));
+    let root = site.root.as_deref().unwrap_or(dir);
     body.push_str(&format!("{i2}- name: team\n"));
-    body.push_str(&format!("{i4}mountPath: {dir}\n"));
+    body.push_str(&format!("{i4}mountPath: {root}\n"));
     body.push_str(&format!("{i2}- name: dshm\n"));
     body.push_str(&format!("{i4}mountPath: /dev/shm\n"));
     for (path, key) in file_mounts(spec) {
@@ -775,7 +797,7 @@ fn pod_template(spec: &Spec, indent: usize) -> String {
     body.push_str(&format!("{i}volumes:\n"));
     body.push_str(&format!("{i}- name: team\n"));
     body.push_str(&format!("{i2}persistentVolumeClaim:\n"));
-    body.push_str(&format!("{i4}claimName: team\n"));
+    body.push_str(&format!("{i4}claimName: {}\n", site.claim));
     body.push_str(&format!("{i}- name: dshm\n"));
     body.push_str(&format!("{i2}emptyDir:\n"));
     body.push_str(&format!("{i4}medium: Memory\n"));
@@ -948,8 +970,13 @@ fn expand_file(pattern: &str, job: &str, across: u32) -> String {
 
 fn shm_size(memory: &str) -> String {
     let bytes = parse_memory_bytes(memory).unwrap_or(16 * 1024 * 1024 * 1024);
-    let gi = bytes / 2 / (1024 * 1024 * 1024);
-    format!("{gi}Gi")
+    let half = bytes / 2;
+    let gi = 1024 * 1024 * 1024;
+    if half % gi == 0 {
+        format!("{}Gi", half / gi)
+    } else {
+        format!("{}Mi", half / (1024 * 1024))
+    }
 }
 
 fn parse_memory_bytes(value: &str) -> Option<u64> {

@@ -47,3 +47,59 @@ fn jobset_four_matches_fixture() {
     assert!(child.contains("suspend: true"), "{rendered}");
     assert_eq!(rendered, expected);
 }
+
+fn bare(extra: &str) -> kluge_check::Spec {
+    let text = format!(
+        "run train.py\non 1 sim\nfor 1h\nname demo\nuse busybox\ndir /scratch/kluge/demo\n{extra}"
+    );
+    resolve(&[], &lex(&text).unwrap(), &[]).unwrap()
+}
+
+fn local_site() -> kluge_check::Site {
+    kluge_check::Site {
+        root: Some("/scratch/kluge".to_string()),
+        claim: "shared".to_string(),
+        memory: "256Mi".to_string(),
+    }
+}
+
+#[test]
+fn the_claim_is_mounted_at_the_team_root() {
+    let yaml = kluge_check::render_at(&bare(""), "kluge", 0, &local_site());
+    assert!(yaml.contains("- name: team\n          mountPath: /scratch/kluge\n"), "{yaml}");
+    assert!(yaml.contains("workingDir: /scratch/kluge/demo\n"), "{yaml}");
+    assert!(yaml.contains("claimName: shared\n"), "{yaml}");
+}
+
+#[test]
+fn a_run_with_no_memory_gets_the_team_memory() {
+    let yaml = kluge_check::render_at(&bare(""), "kluge", 0, &local_site());
+    assert_eq!(yaml.matches("memory: 256Mi\n").count(), 2, "{yaml}");
+    assert!(yaml.contains("sizeLimit: 128Mi\n"), "{yaml}");
+}
+
+#[test]
+fn a_run_that_names_memory_keeps_it() {
+    let mut spec = bare("");
+    spec.memory = Some("2Gi".to_string());
+    let yaml = kluge_check::render_at(&spec, "kluge", 0, &local_site());
+    assert_eq!(yaml.matches("memory: 2Gi\n").count(), 2, "{yaml}");
+    assert!(yaml.contains("sizeLimit: 1Gi\n"), "{yaml}");
+}
+
+#[test]
+fn the_default_site_is_the_claim_team_and_16gi() {
+    let site = kluge_check::Site::default();
+    assert_eq!(site.claim, "team");
+    assert_eq!(site.memory, "16Gi");
+    let yaml = kluge_check::render_at(&bare(""), "kluge", 0, &site);
+    assert_eq!(yaml, render_workload(&bare("")));
+    assert!(yaml.contains("sizeLimit: 8Gi\n"), "{yaml}");
+}
+
+#[test]
+fn a_two_machine_run_mounts_the_root_too() {
+    let yaml = kluge_check::render_at(&bare("across 2\n"), "kluge", 0, &local_site());
+    assert!(yaml.contains("mountPath: /scratch/kluge\n"), "{yaml}");
+    assert!(yaml.contains("claimName: shared\n"), "{yaml}");
+}

@@ -49,7 +49,7 @@ This is not a mock of the cluster. It does not close E8-T3. E8-T3 needs a device
 
 The node containers do not see the Mac's filesystem, and a `hostPath` is a different directory on each node. A run with `across 2` needs one tree on both machines.
 
-`deploy/local/team-volume.yaml` is therefore a small NFS server in the `kluge` namespace, backed by a `standard` volume on the control-plane node, and a `ReadWriteMany` PersistentVolume and claim named `team` that point at it. The VM's kernel has the NFS server built in. `team.root` is `/scratch/kluge`.
+`deploy/local/team-volume.yaml` is therefore a small NFSv4 server in the `kluge` namespace, backed by a `standard` volume on the control-plane node, and a `ReadWriteMany` PersistentVolume and claim named `team` that point at it. The VM's kernel has the NFS server built in. `team.root` is `/scratch/kluge`.
 
 This is the local cluster's shared filesystem and nothing more. It is not the cache or the object store of [storage](storage.md), and the laptop does not mount it. To look at the tree from the Mac, `kubectl exec` into the server pod.
 
