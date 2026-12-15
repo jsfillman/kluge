@@ -118,7 +118,7 @@ Applied to the rows below, that rule gives this order from here: E23-T1, E23-T2,
 | [E25-T4](E25-T4.md) | later | E25-T2 | A typed command takes arguments |
 | [E25-T6](E25-T6.md) | done | E25-T2 | The binary reads the Klugefile |
 | [E25-T3](E25-T3.md) | later | E24-T9 | Caller identity |
-| [E26-T1](E26-T1.md) | open | E24-T9, E14-T2 | The app bundle |
+| [E26-T1](E26-T1.md) | done | E24-T9, E14-T2 | The app bundle |
 | [E26-T2](E26-T2.md) | open | E26-T1, E25-T1 | Menu and load from the live API |
 | [E26-T3](E26-T3.md) | open | E26-T2 | The load window is ST-UI |
 
