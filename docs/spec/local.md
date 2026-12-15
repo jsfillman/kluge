@@ -65,7 +65,7 @@ pool:
 team:
   root: /scratch/kluge
   maxGpus: 8
-  memory: 256Mi
+  memory: 256Mi   # from E24-T3
 controller:
   image: kluge-controller:dev
   nodeSelector:

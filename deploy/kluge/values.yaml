@@ -2,6 +2,7 @@ pool:
   gpu: h100
 team:
   root: /scratch/kernel-search
+  names: []
   maxWall: 8h
   maxGpus: 8
 image:
@@ -12,3 +13,6 @@ webhook:
 controller:
   image: kluge-controller:latest
   pullPolicy: IfNotPresent
+  proxyImage: registry.k8s.io/kubectl:v1.31.1
+  nodeSelector: {}
+  tolerations: []

@@ -186,11 +186,13 @@ The CLI talks to the Kluge API as the researcher. It does not ship a kubeconfig 
 | `pool.gpu` | GPU type label the queue selects |
 | `team.root` | Prefix for `dir` and `into` |
 | `team.maxWall` | Ceiling for `for` |
+| `team.names` | Teams a run may name with `team`. Empty means any |
 | `team.maxGpus` | Quota ceiling |
 | `team.memory` | Memory limit of a run that names none. Default `16Gi` |
 | `team.claim` | Name of the PersistentVolumeClaim mounted at `team.root`. Default `team` |
 | `controller.image` | Controller image. Default `kluge-controller:latest` |
 | `controller.pullPolicy` | Default `IfNotPresent` |
+| `controller.proxyImage` | The `kubectl` image of the proxy sidecar. Default `registry.k8s.io/kubectl:v1.31.1` |
 | `controller.nodeSelector`, `controller.tolerations` | Where the controller pod may run. Empty by default |
 | `image.allow` | Registries or repositories that may be pulled |
 | `image.requireDigest` | Floating tags become `image.denied` instead of a warning |

@@ -1,0 +1,13 @@
+# Values for Docker Desktop's cluster. See docs/spec/local.md "Install".
+pool:
+  gpu: sim
+team:
+  root: /scratch/kluge
+  maxGpus: 8
+controller:
+  image: kluge-controller:dev
+  nodeSelector:
+    node-role.kubernetes.io/control-plane: ""
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      effect: NoSchedule
