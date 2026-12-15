@@ -52,6 +52,8 @@ There is no second phrase for "GPUs per node." `on 8 h100` is one machine. `acro
 
 Leading dashes are ignored on a phrase name, so `--on`, `-on`, `on`, and `o` match the same way. There is no separate short-flag alphabet.
 
+A typed command with arguments is one quoted word: `kluge run 'python -u train.py --lr 3' on 1 h100 for 1h`. Without the quotes the word after the command has to be a phrase. A word that is not one is refused. A dashed abbreviation there, such as `-u` or `-n`, is refused too, because it is nearly always the program's own flag: `python -u train.py` would otherwise run `python` in an image called `train.py`. Both refusals print the quoted command. A whole name with dashes, such as `--on`, is still a phrase there. So is an abbreviation later in the sentence, and one after a `*.kluge` or `*.sbatch` file, which has no arguments.
+
 Free first letters for later phrases: `b e g h j k l m q v x y z`.
 
 ## Where a value comes from

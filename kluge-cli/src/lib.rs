@@ -1373,10 +1373,34 @@ fn parse_run(args: &[String]) -> Result<Spec, String> {
         let cli = phrase_lines(&args[1..])?;
         return resolve(&base, &file, &cli).map_err(|err| format!("{err:?}"));
     }
+    if let Some(next) = args.get(1) {
+        let abbreviation = next.starts_with('-')
+            && matches!(match_phrase(next), Match::One(name) if name != next.trim_start_matches('-'));
+        if abbreviation || !is_phrase(next) {
+            return Err(quote_the_command(args));
+        }
+    }
     let mut lines = vec![format!("run {head}")];
     lines.extend(phrase_lines(&args[1..])?.into_iter().map(|phrase| format!("{} {}", phrase.name, phrase.value)));
     let phrases = lex(&lines.join("\n")).map_err(|err| format!("{err:?}"))?;
     resolve(&base, &[], &phrases).map_err(|err| format!("{err:?}"))
+}
+
+/// What to type instead, when the word after a typed command is one of its
+/// arguments. The command is taken to end at the first undashed phrase.
+fn quote_the_command(args: &[String]) -> String {
+    let end = args
+        .iter()
+        .enumerate()
+        .skip(1)
+        .find(|(_, word)| !word.starts_with('-') && is_phrase(word))
+        .map_or(args.len(), |(index, _)| index);
+    let command = args[..end].join(" ").replace('\'', r"'\''");
+    let rest: String = args[end..].iter().map(|word| format!(" {word}")).collect();
+    format!(
+        "`{}` after `{}` is not a phrase. A command with arguments is one quoted word:\n  kluge run '{command}'{rest}",
+        args[1], args[0]
+    )
 }
 
 fn phrase_lines(args: &[String]) -> Result<Vec<Phrase>, String> {
