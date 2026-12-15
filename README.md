@@ -18,7 +18,15 @@ This repository still contains the early sketches (container builds, static mani
 
 ## Where it stands
 
-The grammar, the checks, the Job rendering, the queue policy, and the storage protocol are implemented and tested as pure functions: `cargo test --workspace`. The controller and the chart have been proven only against recorded requests. They have not yet run on a cluster. That work is the live build in the [roadmap](docs/spec/roadmap.md): a [local cluster](docs/spec/local.md) with simulated GPUs, the controller against a real API server, then the [Mac app](docs/spec/desktop.md). Until E24-T9 is `done`, the `helm install` below is a description, not a tested path.
+The grammar, the checks, the Job rendering, the queue policy, and the storage protocol are implemented and tested as pure functions: `cargo test --workspace`. The controller and the chart also run on a real API server: a [local cluster](docs/spec/local.md) of three nodes with real Kueue and JobSet, where the GPUs are simulated. Submit, queueing, status, logs, cancel, and an `#SBATCH` file across two machines are proven there in [docs/proofs/E24-T9.md](docs/proofs/E24-T9.md). No run has yet seen a real GPU. That is E8-T3 and it needs a GPU node. The [Mac app](docs/spec/desktop.md) is the work in progress, in the [roadmap](docs/spec/roadmap.md).
+
+On a Mac with Docker Desktop's Kubernetes:
+
+```bash
+deploy/local/up.sh        # the reserved pool, simulated GPUs, JobSet, Kueue
+deploy/local/image.sh     # build the controller image and load it into the nodes
+deploy/local/install.sh   # the chart and the team volume
+```
 
 ## For researchers
 
