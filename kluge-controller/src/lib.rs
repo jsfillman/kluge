@@ -149,11 +149,12 @@ pub fn poll_once(base: &str, state: &mut State) -> Result<(), String> {
         let before = state.cluster.created.len();
         if sync(&run, &mut state.cluster) && state.cluster.created.len() > before {
             let yaml = state.cluster.created.last().cloned().unwrap_or_default();
-            if let Some(base) = state.apiserver.clone() {
-                let _ = HttpCluster { base }.create(&yaml);
-            }
+            let refused = match state.apiserver.clone() {
+                Some(base) => HttpCluster { base }.create(&yaml).err(),
+                None => None,
+            };
             if !state.runs.iter().any(|item| item.name == name) {
-                let explain = explain_of(&admit(&run));
+                let explain = refused.unwrap_or_else(|| explain_of(&admit(&run)));
                 push_run(state, &run.spec, yaml, explain);
             }
         }
@@ -452,10 +453,11 @@ fn post_run(body: &str, state: &mut State) -> (u16, String) {
     }
     if !state.runs.iter().any(|item| item.name == name) {
         let yaml = state.cluster.created.last().cloned().unwrap_or_default();
-        if let Some(base) = state.apiserver.clone() {
-            let _ = HttpCluster { base }.create(&yaml);
-        }
-        let explain = explain_of(&admit(&run));
+        let refused = match state.apiserver.clone() {
+            Some(base) => HttpCluster { base }.create(&yaml).err(),
+            None => None,
+        };
+        let explain = refused.unwrap_or_else(|| explain_of(&admit(&run)));
         push_run(state, &run.spec, yaml, explain);
     }
     (200, serde_json::json!({ "name": name }).to_string())
@@ -525,32 +527,88 @@ fn runs_json(runs: &[StoredRun]) -> String {
 }
 
 fn http_get(base: &str, path: &str) -> Result<String, String> {
-    let host = base.trim_start_matches("http://");
-    let mut stream = std::net::TcpStream::connect(host).map_err(|err| err.to_string())?;
-    let request = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
-    std::io::Write::write_all(&mut stream, request.as_bytes()).map_err(|err| err.to_string())?;
-    let mut buf = String::new();
-    stream
-        .read_to_string(&mut buf)
-        .map_err(|err| err.to_string())?;
-    Ok(buf
-        .split_once("\r\n\r\n")
-        .map(|(_, body)| body.to_string())
-        .unwrap_or_default())
+    request(base, "GET", path, None, "")
 }
 
 fn post_text(base: &str, path: &str, body: &str) -> Result<(), String> {
+    request(base, "POST", path, Some("application/yaml"), body).map(|_| ())
+}
+
+fn request(
+    base: &str,
+    method: &str,
+    path: &str,
+    content_type: Option<&str>,
+    body: &str,
+) -> Result<String, String> {
+    use std::io::Write;
     let host = base.trim_start_matches("http://");
     let mut stream = std::net::TcpStream::connect(host).map_err(|err| err.to_string())?;
-    let request = format!(
-        "POST {path} HTTP/1.1\r\nHost: {host}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    );
-    use std::io::{Read, Write};
-    Write::write_all(&mut stream, request.as_bytes()).map_err(|err| err.to_string())?;
-    let mut buf = [0u8; 64];
-    let _ = stream.read(&mut buf);
-    Ok(())
+    let mut head = format!("{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n");
+    if let Some(kind) = content_type {
+        head.push_str(&format!("Content-Type: {kind}\r\n"));
+    }
+    if method != "GET" {
+        head.push_str(&format!("Content-Length: {}\r\n", body.len()));
+    }
+    head.push_str("\r\n");
+    stream
+        .write_all(format!("{head}{body}").as_bytes())
+        .map_err(|err| err.to_string())?;
+    let mut raw = Vec::new();
+    // A peer that resets after its last byte has still answered.
+    let _ = stream.read_to_end(&mut raw);
+    let (status, text) = parse_response(&raw)?;
+    if status >= 400 {
+        return Err(format!("{status} {text}"));
+    }
+    Ok(text)
+}
+
+fn parse_response(raw: &[u8]) -> Result<(u16, String), String> {
+    let split = raw
+        .windows(4)
+        .position(|window| window == b"\r\n\r\n")
+        .ok_or_else(|| "no response".to_string())?;
+    let head = String::from_utf8_lossy(&raw[..split]).to_string();
+    let body = &raw[split + 4..];
+    let status = head
+        .split_whitespace()
+        .nth(1)
+        .and_then(|code| code.parse::<u16>().ok())
+        .ok_or_else(|| "no status line".to_string())?;
+    let is_chunked = head.lines().any(|line| {
+        let line = line.to_ascii_lowercase();
+        line.starts_with("transfer-encoding:") && line.contains("chunked")
+    });
+    let body = if is_chunked {
+        dechunk(body)?
+    } else {
+        body.to_vec()
+    };
+    Ok((status, String::from_utf8_lossy(&body).to_string()))
+}
+
+fn dechunk(mut rest: &[u8]) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    loop {
+        let end = rest
+            .windows(2)
+            .position(|window| window == b"\r\n")
+            .ok_or_else(|| "chunk size is missing".to_string())?;
+        let line = String::from_utf8_lossy(&rest[..end]).to_string();
+        let digits = line.split(';').next().unwrap_or("").trim();
+        let size = usize::from_str_radix(digits, 16).map_err(|err| err.to_string())?;
+        rest = &rest[end + 2..];
+        if size == 0 {
+            return Ok(out);
+        }
+        if rest.len() < size {
+            return Err("chunk is short".to_string());
+        }
+        out.extend_from_slice(&rest[..size]);
+        rest = rest.get(size + 2..).unwrap_or(&[]);
+    }
 }
 
 fn admit_review(body: &str, context: &Run) -> (u16, String) {
