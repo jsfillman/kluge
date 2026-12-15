@@ -40,7 +40,7 @@ Applied to the rows below, that rule gives this order from here: E23-T1, E23-T2,
 | [E9-T3](E9-T3.md) | done | E8-T2 | `debug` and `attach` |
 | [E10-T1](E10-T1.md) | done | E9-T3 | Output selection |
 | [E10-T2](E10-T2.md) | done | E10-T1 | View model, no window |
-| [E10-T3](E10-T3.md) | open | E10-T2, E26-T2 | Menu-bar shell |
+| [E10-T3](E10-T3.md) | done | E10-T2, E26-T2 | Menu-bar shell |
 | [E11-T1](E11-T1.md) | done | E3-T1, E2-T3 | The binary speaks the sentence |
 | [E11-T2](E11-T2.md) | done | E1-T6, E11-T1 | Block-quoted scripts |
 | [E12-T1](E12-T1.md) | done | E11-T2 | Repeatable `with` |
