@@ -34,6 +34,30 @@ func menuText() -> String {
     return text.isEmpty ? "kluge 0" : text
 }
 
+/// Opens the load window, or brings it forward when it is already open.
+/// The window is a view. It changes no run.
+final class LoadWindow: NSObject {
+    private var task: Process?
+
+    @objc func open(_ sender: Any?) {
+        if let task = task, task.isRunning {
+            NSRunningApplication(processIdentifier: task.processIdentifier)?
+                .activate(options: [.activateIgnoringOtherApps])
+            return
+        }
+        let next = Process()
+        next.executableURL = bundled("kluge-desk")
+        do {
+            try next.run()
+            task = next
+        } catch {
+            NSSound.beep()
+        }
+    }
+}
+
+let loadWindow = LoadWindow()
+
 func show(_ text: String) {
     let lines = text.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
     item.button?.title = lines.first ?? "kluge 0"
@@ -44,6 +68,9 @@ func show(_ text: String) {
     if lines.count > 1 {
         menu.addItem(NSMenuItem.separator())
     }
+    let load = NSMenuItem(title: "Load", action: #selector(LoadWindow.open(_:)), keyEquivalent: "l")
+    load.target = loadWindow
+    menu.addItem(load)
     menu.addItem(NSMenuItem(title: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
     item.menu = menu
 }

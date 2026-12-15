@@ -9,7 +9,6 @@
 //! print. It makes no request of its own and changes no run.
 
 use kluge_desk::{draw, model::View};
-use skia_safe::{surfaces, ImageInfo};
 use softbuffer::{Context, Surface};
 use std::num::NonZeroU32;
 use std::path::PathBuf;
@@ -187,19 +186,11 @@ fn window(options: Options) {
                     return;
                 }
                 let Ok(mut buffer) = surface.buffer_mut() else { return };
-                {
-                    // Skia draws straight into the window's pixels. Its
-                    // native 32-bit order here is the 0RGB the window wants.
-                    let bytes = unsafe {
-                        std::slice::from_raw_parts_mut(buffer.as_mut_ptr() as *mut u8, buffer.len() * 4)
-                    };
-                    let info = ImageInfo::new_n32_premul((size.width as i32, size.height as i32), None);
-                    let Some(mut onto) = surfaces::wrap_pixels(&info, bytes, size.width as usize * 4, None) else {
-                        return;
-                    };
-                    let shared = view.lock().expect("view");
-                    kluge_desk::frame(onto.canvas(), &shared, size.width as f32 / scale, size.height as f32 / scale, scale);
+                let shared = view.lock().expect("view");
+                if !kluge_desk::paint(&mut buffer, &shared, size.width, size.height, scale) {
+                    return;
                 }
+                drop(shared);
                 let _ = buffer.present();
             }
             _ => {}

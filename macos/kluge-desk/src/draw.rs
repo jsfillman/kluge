@@ -189,13 +189,18 @@ fn stroke(color: Color, width: f32) -> Paint {
     paint
 }
 
-/// A label, through ST-UI's `TextLabel`. `y` is the baseline.
+/// A label. `y` is the baseline. Left-aligned text is ST-UI's
+/// `TextLabel`. Its other alignments miss the edge by a few points, so
+/// centred and right-aligned text is measured and set here.
 fn label(canvas: &Canvas, text: &str, x: f32, y: f32, size: f32, color: Color, align: Alignment) {
-    TextLabel::new(text, x, y)
-        .with_color(color)
-        .with_font_size(size)
-        .with_alignment(align)
-        .draw(canvas);
+    if matches!(align, Alignment::Left) {
+        TextLabel::new(text, x, y).with_color(color).with_font_size(size).draw(canvas);
+        return;
+    }
+    let font = Font::from_typeface(face(false), size);
+    let (width, _) = font.measure_str(text, None);
+    let x = if matches!(align, Alignment::Center) { x - width / 2.0 } else { x - width };
+    canvas.draw_str(text, (x, y), &font, &fill(color));
 }
 
 fn bold(canvas: &Canvas, text: &str, x: f32, y: f32, size: f32, color: Color) {
@@ -450,7 +455,7 @@ fn pool(canvas: &Canvas, view: &View, layout: &Layout, pulse: f32) {
     // What is waiting: an outlined cell for each GPU asked for.
     let waiting = view.waiting();
     if !waiting.is_empty() {
-        y += 10.0;
+        y += 18.0;
         tracked(canvas, "WAITING", left, y, 10.0, 2.0, alpha(token(Colors::TEXT_SECONDARY), 0.8), true);
         y += 12.0;
         let small = 18.0;
@@ -493,7 +498,7 @@ fn pool(canvas: &Canvas, view: &View, layout: &Layout, pulse: f32) {
     for (index, (name, value, color)) in tiles.iter().enumerate() {
         let x = left + step * index as f32;
         fixed(canvas, value, x, floor - 22.0, 26.0, *color, false);
-        tracked(canvas, name, x, floor - 2.0, 9.5, 1.6, alpha(token(Colors::TEXT_SECONDARY), 0.85), true);
+        tracked(canvas, name, x, floor - 2.0, 9.0, 1.1, alpha(token(Colors::TEXT_SECONDARY), 0.85), true);
     }
 }
 

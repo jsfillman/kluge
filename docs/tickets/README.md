@@ -91,7 +91,7 @@ Applied to the rows below, that rule gives this order from here: E23-T1, E23-T2,
 | [E21-T4](E21-T4.md) | done | E21-T1, E21-T3, E17-T5 | Priority on the Job |
 | [E22-T1](E22-T1.md) | done | E21-T1, E17-T1 | Load and estimates |
 | [E22-T2](E22-T2.md) | done | E22-T1 | Web page |
-| [E22-T3](E22-T3.md) | open | E22-T2, E10-T3, E26-T3 | Desktop shell |
+| [E22-T3](E22-T3.md) | done | E22-T2, E10-T3, E26-T3 | Desktop shell |
 | [E22-T4](E22-T4.md) | done | E22-T1, E26-T2 | A waiting job waits for the running work too |
 | [E23-T1](E23-T1.md) | done | E7-T1 | Local cluster |
 | [E23-T2](E23-T2.md) | done | E23-T1 | Controller image |
