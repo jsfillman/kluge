@@ -130,3 +130,12 @@ fn a_remote_script_name_is_not_looked_for_on_the_controller() {
     let list = check(&format!("run train.py\\non 8 h100\\nfor 1h\\n{TAIL}"));
     assert_eq!(list.as_array().unwrap().len(), 0, "{list}");
 }
+
+#[test]
+fn a_script_block_is_a_run() {
+    let text = "name ok\\nuse registry.example.com/train:1\\nteam kernel-search\\non 8 h100\\nfor 1h\\ndir /scratch/team\\nrun \\\"\\\"\\\"\\nhostname\\n\\\"\\\"\\\"\\n";
+    let list = check(text);
+    assert_eq!(list.as_array().unwrap().len(), 0, "{list}");
+    let answer = review(text);
+    assert_eq!(answer["response"]["allowed"], true, "{answer}");
+}

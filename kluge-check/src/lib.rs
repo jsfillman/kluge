@@ -1252,7 +1252,7 @@ pub fn check_invariants(text: &str) -> Vec<Diagnostic> {
 /// The same invariants over a spec that arrived already resolved.
 pub fn check_spec(spec: &Spec) -> Vec<Diagnostic> {
     let mut diagnostics = Vec::new();
-    if spec.run.is_empty() {
+    if spec.run.is_empty() && spec.script.is_none() {
         diagnostics.push(plain(Code::ParseRun, "run is missing", 1, "run"));
     }
     if spec.duration.is_none() {

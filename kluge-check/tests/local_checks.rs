@@ -59,3 +59,9 @@ fn klugefile_for_satisfies_duration() {
     ));
     assert_eq!(found, Vec::<Code>::new());
 }
+
+#[test]
+fn a_script_block_is_not_a_missing_run() {
+    let found = kluge_check::check_local_layers("", "for 1h\nrun \"\"\"\nhostname\n\"\"\"\n", "");
+    assert!(found.is_empty(), "{found:?}");
+}
