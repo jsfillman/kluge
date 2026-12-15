@@ -12,7 +12,6 @@ fn run(root: &std::path::Path, dir: &std::path::Path) -> Run {
             allow: vec![String::new()],
             require_digest: false,
             pull_ok: true,
-            live_names: Vec::new(),
             teams: Vec::new(),
             caller: Some("ada".to_string()),
             max_wall_secs: 8 * 60 * 60,

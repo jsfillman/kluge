@@ -45,7 +45,7 @@ These are part of the pod, not part of Slurm. They are what keeps an imported `#
 
 - **`/dev/shm` is a memory volume.** `sizeLimit` is half the memory limit. If the script set no memory, the limit is `team.memory`, which defaults to 16Gi, and `/dev/shm` is half of that. The 64Mi Kubernetes default is never used.
 - **CPU and memory are limits as well as requests.** The job is contained the way a Slurm cgroup contains it.
-- **Stdout and stderr are files.** `--output` is the stdout path. `--error`, when set, is stderr. Otherwise stderr joins stdout. `%j` is the run id, `%x` is the name, and `%n` is the node index. `into` remains the output directory when no file path was given.
+- **Stdout and stderr are files.** `--output` is the stdout path. `--error`, when set, is stderr. Otherwise stderr joins stdout. `%j` is the run's number, `%x` is the name, and `%n` is the node index. `into` remains the output directory when no file path was given.
 - **`--chdir` is `dir`.** When an `#SBATCH` file sets neither, `dir` is the directory that contained the script. `SLURM_SUBMIT_DIR` is that path.
 - **Every pod receives the allocation variables scripts actually read:** `SLURM_JOB_ID`, `SLURM_JOB_NAME`, `SLURM_NNODES`, `SLURM_JOB_NUM_NODES`, `SLURM_NODEID`, `SLURM_PROCID`, `SLURM_LOCALID`, `SLURM_NTASKS`, `SLURM_CPUS_PER_TASK`, `SLURM_GPUS_ON_NODE`, and `SLURM_SUBMIT_DIR`. `RANK`, `WORLD_SIZE`, `LOCAL_RANK`, `MASTER_ADDR`, and `MASTER_PORT` are set from the same index. The device plugin sets `CUDA_VISIBLE_DEVICES`. The expanded host list is `/kluge/hosts`.
 - **A one-line `run` starts on every pod.** That is the torch shape: the same argv, different rank.
@@ -103,7 +103,7 @@ wait "${child}"
 
 ```bash
 #!/usr/bin/env bash
-dir="${SLURM_SUBMIT_DIR}/.kluge/${SLURM_JOB_NAME}"
+dir="${SLURM_SUBMIT_DIR}/.kluge/${SLURM_JOB_ID}"
 mkdir -p "${dir}"
 printf '%q ' "$@" > "${dir}/srun.tmp"
 mv "${dir}/srun.tmp" "${dir}/srun"
@@ -116,7 +116,7 @@ The file is written under another name and renamed, so a waiting pod never reads
 
 ```bash
 #!/usr/bin/env bash
-dir="${SLURM_SUBMIT_DIR}/.kluge/${SLURM_JOB_NAME}"
+dir="${SLURM_SUBMIT_DIR}/.kluge/${SLURM_JOB_ID}"
 while [ ! -s "${dir}/srun" ]; do
   sleep 1
 done
@@ -131,14 +131,16 @@ The controller binary serves this API. Researchers do not get a kubeconfig.
 | Method | Path | Body | Result |
 | --- | --- | --- | --- |
 | `POST` | `/check` | `{"text":"<phrases>"}`, or a spec JSON object as `/runs` takes | diagnostic JSON, or `[]` |
-| `POST` | `/runs` | a spec JSON object | `{"name":"<name>"}` when admit accepts it |
-| `GET` | `/runs` | | a JSON array of rows: `name`, `state`, `gpus`, `age`, `explain`, `across`, `for` |
+| `POST` | `/runs` | a spec JSON object | `{"name":"<name>","number":<n>,"also":[<n>]}` when admit accepts it. `also` is the numbers of the other runs with that name that are pending or running |
+| `GET` | `/runs` | | a JSON array of rows, in number order: `number`, `name`, `state`, `gpus`, `age`, `explain`, `across`, `for` |
 | `GET` | `/runs/<name>/logs` | | the log text |
 | `GET` | `/runs/<name>/explain` | | one diagnostic as JSON |
 | `GET` | `/runs/<name>/attach` | | the pod to attach to |
 | `GET` | `/pool` | | a JSON array of machines: `kind`, `gpus`, `count` |
-| `DELETE` | `/runs/<name>` | | the name. This is cancel |
+| `DELETE` | `/runs/<name>` | | the run, as `train #42`. This is cancel |
 | `POST` | `/admit` | an AdmissionReview of a `Run` | an AdmissionReview. A refusal's `status.message` is `{code} {command}` |
+
+`<name>` in a path is a run's name or its number. See "Numbers".
 
 In a row, `gpus` is the run's total, `across` is its machine count, and `age` and `for` are seconds. `for` is the wall time the run asked for. A row the controller rebuilt after a restart, from a Job it did not render, has `for` of 0.
 
@@ -170,11 +172,20 @@ Everything above this heading can be tested against a recorded server. This sect
 
 **State.** Each poll also lists the Jobs, JobSets, and Kueue workloads in the `kluge` namespace, and reads that namespace's pods from the pod list it already has. A run is `pending` while its Job is suspended or has no running pod, `running` when a pod is running, `succeeded` or `failed` from the Job's `Complete` or `Failed` condition (the JobSet's `Completed` or `Failed`), and `cancelled` after cancel. A pending run's explain line comes from the Kueue workload and the pod, through the function E18-T3 already tests. A run that is not pending has no explain line.
 
-The controller keeps its runs in memory. After a restart the same poll rebuilds them: every Job with no owner and every JobSet in the namespace is a run, with its name, its GPUs from the pod template, and its state. A `Run` object whose Job or JobSet already exists is not posted again. A rebuilt run's age starts at the restart.
+The controller keeps its runs in memory. After a restart the first poll rebuilds them from their records, below. A Job with no owner, or a JobSet, that no record names is a run too, with its name, its GPUs from the pod template, its state, and an age that starts at the restart. A `Run` object that already has a run is not posted again.
+
+**Numbers.** Every submission is a new run with the next number, as in Slurm and Condor. A name is a label. Two runs may have the same one, and nothing is refused for its name being in use.
+
+- The number is claimed before anything else is created, by creating the run's record: a ConfigMap named `run-<number>` with the label `kluge.dev/run: "<number>"`. The API server refuses a second one, so a number is never given twice. The record holds the run's name, GPUs, machine count, wall time, submit time, and the uid of its `Run` object if it has one.
+- The Job or JobSet is named `<name>-<number>`, with the name cut to 40 characters so that the pod names fit, and carries the labels `kluge.dev/run` and `kluge.dev/name`. Its ConfigMap is `<name>-<number>-kluge`.
+- `SLURM_JOB_ID` and `%j` are the number. `SLURM_JOB_NAME` and `%x` are the name.
+- The highest number is also kept in `{team.root}/.kluge-cache/last-run`, whatever `volume.cache` says, so that a chart that is removed and installed again over the same files goes on counting. An output file or a launch directory is then never shared with an older run.
+- In a command or a path, a number is that run. A name is the latest run with that name. Cancel is stricter: a name is the one run with that name that is pending or running. When there are two, cancel answers 409, lists them, and cancels neither.
+- The record is not deleted by cancel. A record with no Job and no JobSet when the controller starts is a cancelled run. That is where the cancelled mark lives.
 
 **Logs.** `GET /runs/<name>/logs` returns the log of the run's rank-0 pod from `/api/v1/namespaces/kluge/pods/<pod>/log`. A run with no pod yet returns an empty body and status 200.
 
-**Cancel.** `DELETE /runs/<name>` deletes the run's Job or JobSet with `propagationPolicy: Background`, then its ConfigMap. Deleting a run that is already gone is not an error.
+**Cancel.** `DELETE /runs/<name>` deletes the run's Job or JobSet with `propagationPolicy: Background`, then its ConfigMap. Deleting a Job that is already gone is not an error. A run that has succeeded or failed is not changed: cancel answers 400 and says how it ended. A name or number that is not a run answers 404.
 
 **The team volume.** The pod mounts `team.claim` at `team.root`, read-write, and nowhere else. `dir` is the working directory inside that mount. The controller mounts the same claim at the same path, so a directory check is a stat of the real tree. It stats `dir` and `into` each time it checks a run. A controller given a list of directories instead, as the tests do, checks against the list.
 

@@ -13,7 +13,6 @@ fn context() -> Run {
             allow: vec!["registry.example.com/".to_string()],
             require_digest: false,
             pull_ok: true,
-            live_names: Vec::new(),
             teams: vec!["kernel-search".to_string()],
             caller: Some("ada".to_string()),
             max_wall_secs: 8 * 60 * 60,
@@ -83,7 +82,7 @@ fn api_submits_lists_logs_and_cancels() {
     assert_eq!(text, "epoch 1");
     let (code, text) = main_with(&args(&["kluge", "cancel", "sample"]), Some(&base));
     assert_eq!(code, 0, "{text}");
-    assert_eq!(text, "sample");
+    assert_eq!(text, "sample #1");
     assert!(handle
         .state
         .lock()
@@ -91,7 +90,7 @@ fn api_submits_lists_logs_and_cancels() {
         .cluster
         .deleted
         .iter()
-        .any(|name| name == "sample"));
+        .any(|name| name == "sample-1"));
 }
 
 #[test]

@@ -72,7 +72,6 @@ The same object is the JSON form:
 | `into ../other` or a `dir` outside the team's root | error. No `auto` |
 | Image tag `:latest`, admin has not required digests | warning |
 | Image outside the allowlist, or digest required and absent | error. No `auto` |
-| `name` already running | error suggesting a new name. No `auto` |
 
 The controller never writes to the researcher's disk. It returns suggestions. The CLI applies a suggestion only when the span points at a local file or at the current command line.
 
@@ -119,7 +118,6 @@ The controller reads that pool from the API's node list and pod list. A node is 
 | `pool.capacity` | Shape is real and larger than the pool or the GPU quota |
 | `time.ceiling` | `for` parses and exceeds the team's wall-time limit |
 | `pool.type` | GPU type is not on the reserved pool |
-| `name.taken` | A live run already has this name |
 | `name.syntax` | Name does not match the pattern |
 | `path.escape` | `dir` or `into` leaves the team root |
 | `path.missing` | Resolved directory does not exist |

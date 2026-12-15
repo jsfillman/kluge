@@ -44,7 +44,7 @@ The window shows:
 - **What is waiting.** Under the pool, one outlined cell for each GPU a waiting run asks for, in that run's colour. They are outside the pool's boxes because they are not GPUs.
 - **Two gauges.** The share of the pool that is busy, and the share that is the caller's. They are ST-UI knobs used as dials. They do not take the mouse.
 - **The numbers of `kluge load`.** Busy, free, held, the caller's running GPUs and waiting GPU-hours.
-- **The runs.** Name, state, GPUs, age, and an estimate: for a waiting run its start, for a running run its end. Live runs come first, then finished runs, youngest first. A click on a row selects it. Selecting is the only thing a click does.
+- **The runs.** Name, number, state, GPUs, age, and an estimate: for a waiting run its start, for a running run its end. Live runs come first, then finished runs, youngest first. A click on a row selects it. Selecting is the only thing a click does.
 - **The selected run.** Its explain line, and the tail of its log.
 
 It has no control that submits, cancels, syncs, attaches, or changes priority. When `kluge load --json` fails, the window says what `kluge` said and keeps the last picture dimmed. It does not animate. It draws when a read, a click, or a resize changes the picture, and sleeps between them.

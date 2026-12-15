@@ -12,7 +12,6 @@ fn context(text: &str) -> Run {
             allow: vec!["registry.example.com/".to_string()],
             require_digest: false,
             pull_ok: true,
-            live_names: Vec::new(),
             teams: vec!["kernel-search".to_string()],
             caller: Some("ada".to_string()),
             max_wall_secs: 8 * 60 * 60,
@@ -79,8 +78,8 @@ fn runs_round_trip() {
     assert_eq!(log, "epoch 1");
     let (status, name) = exchange(handle.addr, "DELETE", "/runs/sample", "");
     assert_eq!(status, 200, "{name}");
-    assert_eq!(name, "sample");
-    assert!(handle.state.lock().unwrap().cluster.deleted.iter().any(|item| item == "sample"));
+    assert_eq!(name, "sample #1");
+    assert!(handle.state.lock().unwrap().cluster.deleted.iter().any(|item| item == "sample-1"));
 }
 
 #[test]

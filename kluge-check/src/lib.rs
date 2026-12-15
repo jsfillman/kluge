@@ -38,7 +38,6 @@ pub struct AdmitView {
     pub allow: Vec<String>,
     pub require_digest: bool,
     pub pull_ok: bool,
-    pub live_names: Vec<String>,
     pub teams: Vec<String>,
     pub caller: Option<String>,
     pub max_wall_secs: u64,
@@ -71,19 +70,6 @@ pub fn check_admit(spec: &Spec, view: &AdmitView) -> Vec<Diagnostic> {
                 "name does not match the pattern",
                 1,
                 name,
-            ));
-        } else if view.live_names.iter().any(|live| live == name) {
-            diagnostics.push(suggestion_diag(
-                Code::NameTaken,
-                "a live run already has this name",
-                1,
-                name,
-                None,
-                Suggestion {
-                    auto: false,
-                    replacement: format!("{name}-2"),
-                    command: String::new(),
-                },
             ));
         }
     }
@@ -682,23 +668,60 @@ pub fn render_assigned(spec: &Spec, queue: &str, priority: i64) -> String {
 }
 
 pub fn render_at(spec: &Spec, queue: &str, priority: i64, site: &Site) -> String {
+    render_run(spec, 0, queue, priority, site)
+}
+
+/// What a run's objects are called: the name, cut so that the pod names
+/// fit in 63 characters, and the number. A run with no number, which is 0,
+/// is called by its name.
+pub fn object_name(name: &str, number: u64) -> String {
+    if number == 0 {
+        return name.to_string();
+    }
+    format!("{}-{number}", name.get(..40).unwrap_or(name))
+}
+
+/// What a run is called to a person: `train #42`.
+pub fn run_label(name: &str, number: u64) -> String {
+    if number == 0 {
+        return name.to_string();
+    }
+    format!("{name} #{number}")
+}
+
+/// A run's names inside its pods.
+struct Called<'a> {
+    name: &'a str,
+    object: String,
+    id: String,
+}
+
+pub fn render_run(spec: &Spec, number: u64, queue: &str, priority: i64, site: &Site) -> String {
     let name = spec.name.as_deref().unwrap_or("kluge");
+    let object = object_name(name, number);
+    let (id, labels) = if number == 0 {
+        (name.to_string(), String::new())
+    } else {
+        (number.to_string(), format!("    kluge.dev/run: \"{number}\"\n    kluge.dev/name: {name}\n"))
+    };
+    let called = Called { name, object, id };
+    let object = &called.object;
     let deadline = spec.duration.map(|d| d.as_secs()).unwrap_or(0);
-    let pod = pod_template(spec, if spec.across <= 1 { 6 } else { 12 }, site);
+    let pod = pod_template(spec, &called, if spec.across <= 1 { 6 } else { 12 }, site);
     let job = if spec.across <= 1 {
         format!(
-            "apiVersion: batch/v1\nkind: Job\nmetadata:\n  name: {name}\n  labels:\n    kueue.x-k8s.io/queue-name: {queue}\n    kueue.x-k8s.io/priority: \"{priority}\"\nspec:\n  suspend: true\n  backoffLimit: 0\n  activeDeadlineSeconds: {deadline}\n  template:\n    spec:\n{pod}"
+            "apiVersion: batch/v1\nkind: Job\nmetadata:\n  name: {object}\n  labels:\n{labels}    kueue.x-k8s.io/queue-name: {queue}\n    kueue.x-k8s.io/priority: \"{priority}\"\nspec:\n  suspend: true\n  backoffLimit: 0\n  activeDeadlineSeconds: {deadline}\n  template:\n    spec:\n{pod}"
         )
     } else {
         format!(
-            "apiVersion: jobset.x-k8s.io/v1alpha2\nkind: JobSet\nmetadata:\n  name: {name}\n  labels:\n    kueue.x-k8s.io/queue-name: {queue}\n    kueue.x-k8s.io/priority: \"{priority}\"\nspec:\n  replicatedJobs:\n  - name: workers\n    replicas: {}\n    template:\n      spec:\n        suspend: true\n        backoffLimit: 0\n        parallelism: 1\n        completions: 1\n        activeDeadlineSeconds: {deadline}\n        template:\n          spec:\n{pod}",
+            "apiVersion: jobset.x-k8s.io/v1alpha2\nkind: JobSet\nmetadata:\n  name: {object}\n  labels:\n{labels}    kueue.x-k8s.io/queue-name: {queue}\n    kueue.x-k8s.io/priority: \"{priority}\"\nspec:\n  replicatedJobs:\n  - name: workers\n    replicas: {}\n    template:\n      spec:\n        suspend: true\n        backoffLimit: 0\n        parallelism: 1\n        completions: 1\n        activeDeadlineSeconds: {deadline}\n        template:\n          spec:\n{pod}",
             spec.across
         )
     };
-    format!("{job}---\n{}", render_configmap(spec))
+    format!("{job}---\n{}", render_configmap(spec, object))
 }
 
-fn pod_template(spec: &Spec, indent: usize, site: &Site) -> String {
+fn pod_template(spec: &Spec, called: &Called, indent: usize, site: &Site) -> String {
     let i = " ".repeat(indent);
     let i2 = " ".repeat(indent + 2);
     let i4 = " ".repeat(indent + 4);
@@ -729,23 +752,22 @@ fn pod_template(spec: &Spec, indent: usize, site: &Site) -> String {
     }
     let memory = spec.memory.clone().unwrap_or_else(|| site.memory.clone());
     let shm = shm_size(&memory);
-    let job = spec.name.as_deref().unwrap_or("kluge");
     body.push_str(&format!("{i2}env:\n"));
     for (key, value) in &spec.with {
         push_env(&mut body, &i2, &i4, key, value);
     }
-    write_allocation_env(&mut body, &i2, &i4, spec, job, gpus);
+    write_allocation_env(&mut body, &i2, &i4, spec, called, gpus);
     if let Some(pattern) = output_pattern(spec) {
-        let expanded = expand_file(&pattern, job, spec.across);
+        let expanded = expand_file(&pattern, called, spec.across);
         let stderr = spec
             .stderr
             .as_deref()
-            .map(|path| expand_file(path, job, spec.across))
+            .map(|path| expand_file(path, called, spec.across))
             .unwrap_or_else(|| expanded.clone());
         push_env(&mut body, &i2, &i4, "KLUGE_STDOUT", &expanded);
         push_env(&mut body, &i2, &i4, "KLUGE_STDERR", &stderr);
     } else if let Some(stderr) = &spec.stderr {
-        let expanded = expand_file(stderr, job, spec.across);
+        let expanded = expand_file(stderr, called, spec.across);
         push_env(&mut body, &i2, &i4, "KLUGE_STDERR", &expanded);
     }
     if let Some(sig) = &spec.signal {
@@ -805,10 +827,7 @@ fn pod_template(spec: &Spec, indent: usize, site: &Site) -> String {
     body.push_str(&format!("{i4}sizeLimit: {shm}\n"));
     body.push_str(&format!("{i}- name: kluge-files\n"));
     body.push_str(&format!("{i2}configMap:\n"));
-    body.push_str(&format!(
-        "{i4}name: {}-kluge\n",
-        spec.name.as_deref().unwrap_or("kluge")
-    ));
+    body.push_str(&format!("{i4}name: {}-kluge\n", called.object));
     // Octal 0555. A ConfigMap file is not executable by default.
     body.push_str(&format!("{i4}defaultMode: 365\n"));
     body
@@ -839,8 +858,7 @@ fn file_mounts(spec: &Spec) -> Vec<(&'static str, &'static str)> {
     mounts
 }
 
-fn render_configmap(spec: &Spec) -> String {
-    let name = spec.name.as_deref().unwrap_or("kluge");
+fn render_configmap(spec: &Spec, name: &str) -> String {
     let mut data = String::new();
     data.push_str("  hosts: ");
     data.push_str(&block_scalar(&hosts_text(name, spec.across)));
@@ -897,7 +915,7 @@ wait "${child}"
 "#;
 
 const SRUN: &str = r#"#!/usr/bin/env bash
-dir="${SLURM_SUBMIT_DIR}/.kluge/${SLURM_JOB_NAME}"
+dir="${SLURM_SUBMIT_DIR}/.kluge/${SLURM_JOB_ID}"
 mkdir -p "${dir}"
 printf '%q ' "$@" > "${dir}/srun.tmp"
 mv "${dir}/srun.tmp" "${dir}/srun"
@@ -905,7 +923,7 @@ mv "${dir}/srun.tmp" "${dir}/srun"
 "#;
 
 const WAIT: &str = r#"#!/usr/bin/env bash
-dir="${SLURM_SUBMIT_DIR}/.kluge/${SLURM_JOB_NAME}"
+dir="${SLURM_SUBMIT_DIR}/.kluge/${SLURM_JOB_ID}"
 while [ ! -s "${dir}/srun" ]; do
   sleep 1
 done
@@ -929,7 +947,7 @@ fn push_env(body: &mut String, i2: &str, i4: &str, key: &str, value: &str) {
     body.push_str(&format!("{i4}value: \"{escaped}\"\n"));
 }
 
-fn write_allocation_env(body: &mut String, i2: &str, i4: &str, spec: &Spec, job: &str, gpus: u32) {
+fn write_allocation_env(body: &mut String, i2: &str, i4: &str, spec: &Spec, called: &Called, gpus: u32) {
     let nodes = spec.across.to_string();
     let cpus = spec.cpus.clone().unwrap_or_else(|| "1".to_string());
     let submit = spec.dir.clone().unwrap_or_default();
@@ -939,8 +957,8 @@ fn write_allocation_env(body: &mut String, i2: &str, i4: &str, spec: &Spec, job:
         Some("0".to_string())
     };
     let pairs = [
-        ("SLURM_JOB_ID", Some(job.to_string())),
-        ("SLURM_JOB_NAME", Some(job.to_string())),
+        ("SLURM_JOB_ID", Some(called.id.clone())),
+        ("SLURM_JOB_NAME", Some(called.name.to_string())),
         ("SLURM_NNODES", Some(nodes.clone())),
         ("SLURM_JOB_NUM_NODES", Some(nodes.clone())),
         ("SLURM_NODEID", index.clone()),
@@ -953,7 +971,7 @@ fn write_allocation_env(body: &mut String, i2: &str, i4: &str, spec: &Spec, job:
         ("RANK", index.clone()),
         ("WORLD_SIZE", Some(nodes)),
         ("LOCAL_RANK", index),
-        ("MASTER_ADDR", Some(host_name(job, spec.across, 0))),
+        ("MASTER_ADDR", Some(host_name(&called.object, spec.across, 0))),
         ("MASTER_PORT", Some("29500".to_string())),
     ];
     for (key, value) in pairs {
@@ -975,11 +993,11 @@ fn push_index(body: &mut String, i2: &str, i4: &str, key: &str) {
     ));
 }
 
-fn expand_file(pattern: &str, job: &str, across: u32) -> String {
+fn expand_file(pattern: &str, called: &Called, across: u32) -> String {
     let node = if across > 1 { "$(RANK)" } else { "0" };
     pattern
-        .replace("%j", job)
-        .replace("%x", job)
+        .replace("%j", &called.id)
+        .replace("%x", called.name)
         .replace("%n", node)
 }
 
@@ -1419,8 +1437,6 @@ pub enum Code {
     PoolType,
     #[serde(rename = "pool.waiting")]
     PoolWaiting,
-    #[serde(rename = "name.taken")]
-    NameTaken,
     #[serde(rename = "name.syntax")]
     NameSyntax,
     #[serde(rename = "path.escape")]

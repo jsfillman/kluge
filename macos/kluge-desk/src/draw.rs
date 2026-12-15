@@ -106,7 +106,7 @@ pub fn layout(view: &View, width: f32, height: f32) -> Layout {
         .enumerate()
         .map(|(index, row)| {
             let y = first + index as f32 * ROW;
-            (row.name.clone(), Rect::from_ltrb(runs.left + 8.0, y, runs.right - 8.0, y + ROW))
+            (row.key(), Rect::from_ltrb(runs.left + 8.0, y, runs.right - 8.0, y + ROW))
         })
         .collect();
     // The cells, a box for each machine.
@@ -607,7 +607,7 @@ fn runs(canvas: &Canvas, view: &View, layout: &Layout) {
         return;
     }
     for (name, rect) in &layout.rows {
-        let Some(row) = view.rows.iter().find(|row| row.name == *name) else { continue };
+        let Some(row) = view.rows.iter().find(|row| row.key() == *name) else { continue };
         let chosen = view.selected.as_deref() == Some(name.as_str());
         let middle = rect.center_y();
         let color = run_color(row.color);
@@ -619,10 +619,15 @@ fn runs(canvas: &Canvas, view: &View, layout: &Layout) {
         let ink = if row.live() { token(Colors::TEXT_PRIMARY) } else { alpha(token(Colors::TEXT_SECONDARY), 0.85) };
         let chip = if row.live() { color } else { alpha(color, 0.35) };
         canvas.draw_round_rect(Rect::from_xywh(columns[0] - 12.0, middle - 8.0, 4.0, 16.0), 2.0, 2.0, &fill(chip));
+        let words = clip_text(&row.name, if row.number == 0 { 22 } else { 17 });
         if row.live() {
-            bold(canvas, &clip_text(&row.name, 22), columns[0], middle + 5.0, 14.0, ink);
+            bold(canvas, &words, columns[0], middle + 5.0, 14.0, ink);
         } else {
-            label(canvas, &clip_text(&row.name, 22), columns[0], middle + 5.0, 14.0, ink, Alignment::Left);
+            label(canvas, &words, columns[0], middle + 5.0, 14.0, ink, Alignment::Left);
+        }
+        if row.number > 0 {
+            let (width, _) = Font::from_typeface(face(row.live()), 14.0).measure_str(&words, None);
+            fixed(canvas, &format!("#{}", row.number), columns[0] + width + 8.0, middle + 4.5, 11.0, quiet, false);
         }
         pill(canvas, &row.state.to_uppercase(), columns[1], middle, if row.live() { state_color(row) } else { alpha(state_color(row), 0.75) });
         let width = fixed(canvas, &row.gpus.to_string(), columns[2], middle + 5.0, 14.0, ink, false);
@@ -651,11 +656,12 @@ fn detail(canvas: &Canvas, view: &View, bounds: Rect) {
         panel(canvas, "RUN", bounds);
         return;
     };
-    panel(canvas, &row.name.to_uppercase(), bounds);
+    let words = if row.number == 0 { row.name.to_uppercase() } else { format!("{} #{}", row.name.to_uppercase(), row.number) };
+    panel(canvas, &words, bounds);
     let left = bounds.left + PAD;
     let right = bounds.right - PAD;
     let title = Font::from_typeface(face(true), 13.0);
-    let after = left + title.measure_str(row.name.to_uppercase(), None).0 + 14.0;
+    let after = left + title.measure_str(&words, None).0 + 14.0;
     pill(canvas, &row.state.to_uppercase(), after, bounds.top + PAD + 8.5, state_color(row));
 
     let shape = if row.across > 1 {

@@ -136,7 +136,7 @@ The script body becomes a block-quoted `run`. Any other `#SBATCH` directive refu
 
 GPU types and run names use the same prefix rule.
 
-- `kluge logs ab` selects the single run whose name starts with `ab`. Two matches is an error that lists them.
+- `kluge status ab` selects the single run whose name starts with `ab`. Two matches is an error that lists them.
 - `on 8 h` selects `h100` when that is the only type on the reserved pool. Two types that share the prefix is an error that lists both.
 
 ## Completion
@@ -153,11 +153,11 @@ GPU types and run names use the same prefix rule.
 
 ## Output and the TUI
 
-`kluge run` submits, prints the run name and the resolved sentence, and streams logs. Ctrl-C stops the stream. The job keeps running.
+`kluge run` submits, prints the resolved sentence and the run as `train #42`, and streams logs. When another run with that name is still pending or running, the next line says so: `train #41 has not finished`. `kluge logs 42` is that run. `kluge logs train` is the latest run named `train`. See [cluster](cluster.md) "Numbers". Ctrl-C stops the stream. The job keeps running.
 
 The stream is a poll. Once a second the CLI reads the run's state and its whole log, and prints the part of the log it has not printed yet. It returns when the run is `succeeded`, `failed`, or `cancelled`, or is not in the list. A run that is waiting for capacity keeps the stream open. Ctrl-C ends the stream within a second and sends no cancel. `kluge logs NAME` is one read.
 
-`kluge status` with no name prints a table. `kluge status NAME` prints one run. `kluge watch` is the TUI over the same information: name, state, GPUs, age, and one line of why a run is waiting. `q` detaches the view.
+`kluge status` with no name prints a table: number, name, state, GPUs, age. A run Kluge did not number shows `-`. `kluge status 42` prints one run. `kluge status NAME` prints every run with that name. `kluge watch` is the TUI over the same information: name, state, GPUs, age, and one line of why a run is waiting. `q` detaches the view.
 
 ## Menu bar
 
@@ -175,7 +175,7 @@ The menu is the screen from the view model: status rows, the selected run's expl
 
 `kluge debug train.py` is `run` rewritten to `on 1 <type> across 1`, keeping the image and the command. It prints the rewrite.
 
-`--dry-run` resolves and checks, then does not submit. `--json` prints the spec and any diagnostics as data: one JSON object with `spec` and `diagnostics`, and `name` when the run was submitted. `spec` is `null` when the sentence does not resolve. With `--json`, `kluge run` returns after the submit and does not stream. Human output stays the sentence.
+`--dry-run` resolves and checks, then does not submit. `--json` prints the spec and any diagnostics as data: one JSON object with `spec` and `diagnostics`, and `name` and `number` when the run was submitted. `spec` is `null` when the sentence does not resolve. With `--json`, `kluge run` returns after the submit and does not stream. Human output stays the sentence.
 
 ## Matching rules
 

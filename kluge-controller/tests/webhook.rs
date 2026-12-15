@@ -50,7 +50,6 @@ fn webhook_state() -> std::sync::Arc<std::sync::Mutex<State>> {
                 allow: Vec::new(),
                 require_digest: false,
                 pull_ok: true,
-                live_names: Vec::new(),
                 teams: Vec::new(),
                 caller: Some("ada".to_string()),
                 max_wall_secs: 3600,

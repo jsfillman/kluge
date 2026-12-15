@@ -105,6 +105,7 @@ impl WatchModel {
         let records = rows
             .iter()
             .map(|(name, state, gpus, age)| StatusRow {
+                number: 0,
                 name: (*name).to_string(),
                 state: (*state).to_string(),
                 gpus: *gpus,
@@ -200,10 +201,38 @@ pub fn completion_script(shell: &str) -> String {
     format!("# kluge completion for {shell}\n{words}\n")
 }
 
+/// A run the cluster took.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Submitted {
+    pub name: String,
+    /// 0 when the API gave no number.
+    pub number: u64,
+    /// The unfinished runs that already had the name.
+    pub also: Vec<u64>,
+}
+
+impl Submitted {
+    /// What names this run and no other in a path.
+    fn key(&self) -> String {
+        if self.number == 0 { self.name.clone() } else { self.number.to_string() }
+    }
+
+    fn lines(&self) -> String {
+        let mut out = format!("{}\n", kluge_check::run_label(&self.name, self.number));
+        for other in &self.also {
+            out.push_str(&format!("{} has not finished\n", kluge_check::run_label(&self.name, *other)));
+        }
+        out
+    }
+}
+
 pub trait CheckClient {
     fn check(&self, spec: &Spec) -> Result<Vec<kluge_check::Diagnostic>, String>;
-    fn submit(&self, spec: &Spec) -> Result<String, String> {
-        Ok(spec.name.clone().unwrap_or_else(|| "run".to_string()))
+    fn submit(&self, spec: &Spec) -> Result<Submitted, String> {
+        Ok(Submitted {
+            name: spec.name.clone().unwrap_or_else(|| "run".to_string()),
+            ..Submitted::default()
+        })
     }
     /// The machines the cluster reports. Empty when it is not known.
     fn pool(&self) -> Vec<kluge_check::PoolMachine> {
@@ -277,8 +306,8 @@ pub fn main_stream(args: &[String], api: Option<&str>, stream: &mut Stream) -> i
     let (code, text, submitted) = if matches!(match_verb(verb), Match::One("run")) {
         match api {
             Some(base) => {
-                let (code, text, name) = run_with(args, Some(&HttpClient { base }));
-                (code, text, name.filter(|_| !flags.json).map(|name| (base, name)))
+                let (code, text, run) = run_with(args, Some(&HttpClient { base }));
+                (code, text, run.filter(|_| !flags.json).map(|run| (base, run.key())))
             }
             None => {
                 let (code, text, _) = run_with(args, None);
@@ -290,8 +319,8 @@ pub fn main_stream(args: &[String], api: Option<&str>, stream: &mut Stream) -> i
         (code, text, None)
     };
     let _ = stream.out.write_all(text.as_bytes());
-    if let Some((base, name)) = submitted {
-        stream_run(base, &name, stream);
+    if let Some((base, key)) = submitted {
+        stream_run(base, &key, stream);
     }
     code
 }
@@ -372,12 +401,18 @@ impl CheckClient for HttpClient<'_> {
             .collect()
     }
 
-    fn submit(&self, spec: &Spec) -> Result<String, String> {
+    fn submit(&self, spec: &Spec) -> Result<Submitted, String> {
         let body = serde_json::to_string(spec).map_err(|err| err.to_string())?;
         match api_call(self.base, "POST", "/runs", &body)? {
             (200, response) => serde_json::from_str::<serde_json::Value>(&response)
                 .ok()
-                .and_then(|value| value.get("name").and_then(|item| item.as_str()).map(str::to_string))
+                .and_then(|value| {
+                    Some(Submitted {
+                        name: value["name"].as_str()?.to_string(),
+                        number: value["number"].as_u64().unwrap_or(0),
+                        also: value["also"].as_array().into_iter().flatten().filter_map(|item| item.as_u64()).collect(),
+                    })
+                })
                 .ok_or(response),
             (_, response) => Err(response),
         }
@@ -386,7 +421,7 @@ impl CheckClient for HttpClient<'_> {
 
 /// The poll the spec describes: the state, then the whole log, and print
 /// what is new. Ends with the run, or on a stop.
-fn stream_run(base: &str, name: &str, stream: &mut Stream) {
+fn stream_run(base: &str, key: &str, stream: &mut Stream) {
     let mut printed = 0;
     loop {
         let state = match api_text(base, "GET", "/runs", "") {
@@ -394,13 +429,13 @@ fn stream_run(base: &str, name: &str, stream: &mut Stream) {
                 .ok()
                 .and_then(|rows| {
                     rows.iter()
-                        .find(|row| row.get("name").and_then(|item| item.as_str()) == Some(name))
+                        .find(|row| row["name"] == key || row["number"].as_u64().is_some_and(|number| number.to_string() == key))
                         .and_then(|row| row.get("state").and_then(|item| item.as_str()))
                         .map(str::to_string)
                 }),
             _ => None,
         };
-        let log = match api_text(base, "GET", &format!("/runs/{name}/logs"), "") {
+        let log = match api_text(base, "GET", &format!("/runs/{key}/logs"), "") {
             (0, log) => log,
             _ => String::new(),
         };
@@ -636,8 +671,11 @@ fn load_command(args: &[String], api: Option<&str>) -> (i32, String) {
             .waits
             .iter()
             .map(|wait| {
+                // The label the snapshot gave it, taken apart again.
+                let (name, number) = wait.name.split_once(" #").unwrap_or((&wait.name, "0"));
                 serde_json::json!({
-                    "name": wait.name,
+                    "name": name,
+                    "number": number.parse::<u64>().unwrap_or(0),
                     "startHours": wait.start_hours,
                     "completionHours": wait.completion_hours,
                 })
@@ -691,7 +729,7 @@ fn live_snapshot(base: &str) -> Result<(kluge_check::LoadSnapshot, serde_json::V
             let across = number(row, "across").max(1);
             let age = number(row, "age");
             Some(kluge_check::LoadJob {
-                name: row.get("name").and_then(|item| item.as_str()).unwrap_or("").to_string(),
+                name: row_label(row),
                 owner: caller.clone(),
                 on: (number(row, "gpus") / across) as u32,
                 across: across as u32,
@@ -712,6 +750,11 @@ fn live_snapshot(base: &str) -> Result<(kluge_check::LoadSnapshot, serde_json::V
         pool,
         runs,
     ))
+}
+
+/// A row of `GET /runs` as a person calls it: `train #42`.
+fn row_label(row: &serde_json::Value) -> String {
+    kluge_check::run_label(row["name"].as_str().unwrap_or(""), row["number"].as_u64().unwrap_or(0))
 }
 
 fn files_command(args: &[String], api: Option<&str>) -> (i32, String) {
@@ -832,7 +875,7 @@ fn live_screen(base: &str) -> Option<Screen> {
     Some(Screen {
         rows: rows
             .iter()
-            .map(|row| format!("{} {} {} {}", text(row, "name"), text(row, "state"), number(row, "gpus"), number(row, "age")))
+            .map(|row| format!("{} {} {} {}", row_label(row), text(row, "state"), number(row, "gpus"), number(row, "age")))
             .collect(),
         explain: if rows.len() == 1 { text(&rows[0], "explain") } else { String::new() },
         outputs: Vec::new(),
@@ -842,10 +885,6 @@ fn live_screen(base: &str) -> Option<Screen> {
 fn main_api(args: &[String], base: &str) -> (i32, String) {
     let verb = args.get(1).map(String::as_str).unwrap_or("");
     match match_verb(verb) {
-        Match::One("run") => {
-            let (code, text, _) = submit_api(args, base);
-            (code, text)
-        }
         Match::One("status") => match api_text(base, "GET", "/runs", "") {
             (0, body) => status_from_body(&body, args.get(2).map(String::as_str)),
             other => other,
@@ -892,40 +931,6 @@ fn main_api(args: &[String], base: &str) -> (i32, String) {
             api_text(base, "GET", &format!("/runs/{name}/attach"), "")
         }
         _ => main_args(args),
-    }
-}
-
-/// Submit, and answer with the exit code, the text, and the run's name.
-fn submit_api(args: &[String], base: &str) -> (i32, String, Option<String>) {
-    let local = local_diagnostics(args);
-    if local
-        .iter()
-        .any(|item| item.severity == kluge_check::Severity::Error)
-    {
-        return (1, local.iter().map(kluge_check::render).collect(), None);
-    }
-    let owned: Vec<(String, String)> = std::env::vars().collect();
-    let pairs: Vec<(&str, &str)> = owned.iter().map(|(key, value)| (key.as_str(), value.as_str())).collect();
-    let spec = match submit_spec(args, &pairs) {
-        Ok(spec) => spec,
-        Err(err) => return (1, err, None),
-    };
-    let body = serde_json::to_string(&spec).unwrap_or_else(|_| "{}".to_string());
-    match api_call(base, "POST", "/runs", &body) {
-        Ok((200, response)) => {
-            let mut out = kluge_check::render_sentence(&spec);
-            let mut run_name = None;
-            if let Ok(value) = serde_json::from_str::<serde_json::Value>(&response) {
-                if let Some(name) = value.get("name").and_then(|item| item.as_str()) {
-                    out.push_str(name);
-                    out.push('\n');
-                    run_name = Some(name.to_string());
-                }
-            }
-            (0, out, run_name)
-        }
-        Ok((_status, response)) => (1, response, None),
-        Err(err) => (1, err, None),
     }
 }
 
@@ -994,8 +999,8 @@ pub fn execute(args: &[String], client: &dyn CheckClient) -> (i32, String) {
 
 /// `run`, with its flags. With no client there is no cluster: the sentence is
 /// checked here and nothing is submitted. Answers the exit code, the text,
-/// and the name of a submitted run.
-fn run_with(args: &[String], client: Option<&dyn CheckClient>) -> (i32, String, Option<String>) {
+/// and the submitted run.
+fn run_with(args: &[String], client: Option<&dyn CheckClient>) -> (i32, String, Option<Submitted>) {
     let Flags {
         dry_run,
         json,
@@ -1003,13 +1008,14 @@ fn run_with(args: &[String], client: Option<&dyn CheckClient>) -> (i32, String, 
         fix,
         positional,
     } = read_flags(args);
-    let report = |spec: Option<&Spec>, diagnostics: &[kluge_check::Diagnostic], name: Option<&str>| {
+    let report = |spec: Option<&Spec>, diagnostics: &[kluge_check::Diagnostic], run: Option<&Submitted>| {
         if !json {
             return diagnostics.iter().map(kluge_check::render).collect::<String>();
         }
         let mut value = serde_json::json!({ "spec": spec, "diagnostics": diagnostics });
-        if let Some(name) = name {
-            value["name"] = serde_json::json!(name);
+        if let Some(run) = run {
+            value["name"] = serde_json::json!(run.name);
+            value["number"] = serde_json::json!(run.number);
         }
         format!("{value}\n")
     };
@@ -1051,22 +1057,21 @@ fn run_with(args: &[String], client: Option<&dyn CheckClient>) -> (i32, String, 
     if failed {
         return (1, report(Some(&spec), &found, None), None);
     }
-    let name = match client {
+    let run = match client {
         Some(client) if !dry_run => match client.submit(&spec) {
-            Ok(name) => Some(name),
+            Ok(run) => Some(run),
             Err(err) => return (1, err, None),
         },
         _ => None,
     };
-    let mut out = report(Some(&spec), &found, name.as_deref());
+    let mut out = report(Some(&spec), &found, run.as_ref());
     if !json {
         out.push_str(&kluge_check::render_sentence(&spec));
-        if let Some(name) = &name {
-            out.push_str(name);
-            out.push('\n');
+        if let Some(run) = &run {
+            out.push_str(&run.lines());
         }
     }
-    (0, out, name)
+    (0, out, run)
 }
 
 fn dispatch_read(args: &[String], client: &dyn CheckClient) -> Option<(i32, String)> {
@@ -1084,6 +1089,7 @@ fn dispatch_read(args: &[String], client: &dyn CheckClient) -> Option<(i32, Stri
 
 #[derive(Clone)]
 struct StatusRow {
+    number: u64,
     name: String,
     state: String,
     gpus: u64,
@@ -1097,6 +1103,7 @@ fn show_status(name: Option<&str>, client: &dyn CheckClient) -> (i32, String) {
         .unwrap_or_default()
         .into_iter()
         .map(|item| StatusRow {
+            number: 0,
             name: item,
             state: "pending".to_string(),
             gpus: 0,
@@ -1117,6 +1124,7 @@ fn status_from_body(body: &str, name: Option<&str>) -> (i32, String) {
             items
                 .iter()
                 .map(|item| StatusRow {
+                    number: item["number"].as_u64().unwrap_or(0),
                     name: item["name"].as_str().unwrap_or("").to_string(),
                     state: item["state"].as_str().unwrap_or("pending").to_string(),
                     gpus: item["gpus"].as_u64().unwrap_or(0),
@@ -1137,11 +1145,14 @@ fn render_status(
     let Some(name) = name else {
         return (0, status_table(rows));
     };
-    let hits: Vec<_> = rows
-        .iter()
-        .filter(|row| row.name.starts_with(name))
-        .cloned()
-        .collect();
+    let of = |wanted: &dyn Fn(&StatusRow) -> bool| rows.iter().filter(|row| wanted(row)).cloned().collect::<Vec<_>>();
+    let mut hits = of(&|row| row.number > 0 && row.number.to_string() == name);
+    if hits.is_empty() {
+        hits = of(&|row| row.name == name);
+    }
+    if hits.is_empty() {
+        hits = of(&|row| row.name.starts_with(name));
+    }
     match hits.len() {
         1 => {
             let mut row = hits[0].clone();
@@ -1160,6 +1171,7 @@ fn render_status(
             (0, out)
         }
         0 => (1, format!("unknown run {name}")),
+        _ if hits.iter().all(|row| row.name == hits[0].name) => (0, status_table(&hits)),
         _ => (
             1,
             format!(
@@ -1174,12 +1186,15 @@ fn render_status(
 }
 
 fn status_table(rows: &[StatusRow]) -> String {
-    let mut lines = vec!["NAME STATE GPUS AGE".to_string()];
+    let numbered = rows.iter().any(|row| row.number > 0);
+    let mut lines = vec![format!("{}NAME STATE GPUS AGE", if numbered { "RUN " } else { "" })];
     for row in rows {
-        lines.push(format!(
-            "{} {} {} {}",
-            row.name, row.state, row.gpus, row.age
-        ));
+        let number = match (numbered, row.number) {
+            (false, _) => String::new(),
+            (true, 0) => "- ".to_string(),
+            (true, number) => format!("{number} "),
+        };
+        lines.push(format!("{number}{} {} {} {}", row.name, row.state, row.gpus, row.age));
     }
     lines.join("\n")
 }

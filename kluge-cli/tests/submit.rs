@@ -13,9 +13,10 @@ impl CheckClient for CountClient {
         self.checks.fetch_add(1, Ordering::SeqCst);
         Ok(self.diagnostics.clone())
     }
-    fn submit(&self, spec: &kluge_check::Spec) -> Result<String, String> {
+    fn submit(&self, spec: &kluge_check::Spec) -> Result<kluge_cli::Submitted, String> {
         self.posts.fetch_add(1, Ordering::SeqCst);
-        Ok(spec.name.clone().unwrap_or_else(|| "run".to_string()))
+        let name = spec.name.clone().unwrap_or_else(|| "run".to_string());
+        Ok(kluge_cli::Submitted { name, ..Default::default() })
     }
 }
 

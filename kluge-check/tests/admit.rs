@@ -6,7 +6,6 @@ fn view() -> AdmitView {
         allow: vec!["registry.example.com/".to_string()],
         require_digest: false,
         pull_ok: true,
-        live_names: vec!["taken".to_string()],
         teams: vec!["kernel-search".to_string()],
         caller: Some("ada".to_string()),
         max_wall_secs: 2 * 60 * 60,
@@ -42,12 +41,9 @@ fn pull_failure_is_image_pull() {
 }
 
 #[test]
-fn bad_and_taken_names() {
+fn bad_names() {
     let syntax = check_admit(&spec("run t\non 1 h100\nfor 1h\nuse registry.example.com/train:1\nteam kernel-search\nname Bad_Name\n"), &view());
     assert!(syntax.iter().any(|item| item.code == Code::NameSyntax));
-    let taken = check_admit(&spec("run t\non 1 h100\nfor 1h\nuse registry.example.com/train:1\nteam kernel-search\nname taken\n"), &view());
-    let item = taken.iter().find(|item| item.code == Code::NameTaken).unwrap();
-    assert!(!item.suggestions[0].auto);
 }
 
 #[test]

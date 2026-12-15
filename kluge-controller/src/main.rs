@@ -34,7 +34,6 @@ fn main() {
             allow,
             require_digest: digest,
             pull_ok: true,
-            live_names: Vec::new(),
             teams,
             caller: Some("kluge".to_string()),
             max_wall_secs: wall_seconds(&wall),

@@ -123,3 +123,17 @@ fn ages_and_waits_are_short() {
     assert_eq!(wait_text(0.51), "in 31m");
     assert_eq!(wait_text(2.51), "in 2h 31m");
 }
+
+/// E24-T16: a name may repeat. The number tells the runs apart.
+#[test]
+fn two_runs_with_one_name_are_two_rows() {
+    let mut view = View::default();
+    view.read(Ok(r#"{"pool":[],"cluster":{},"mine":{},
+        "runs":[{"number":7,"name":"train","state":"running","gpus":4},{"number":8,"name":"train","state":"pending","gpus":4}],
+        "waits":[{"name":"train","number":8,"startHours":0.5,"completionHours":1.5},{"name":"train","number":7,"startHours":0.0,"completionHours":0.5}]}"#));
+    assert_eq!(view.rows[0].completion_hours, Some(0.5));
+    assert_eq!(view.rows[1].start_hours, Some(0.5));
+    assert_ne!(view.rows[0].color, view.rows[1].color);
+    assert!(view.select("8"));
+    assert_eq!(view.selected_row().unwrap().state, "pending");
+}

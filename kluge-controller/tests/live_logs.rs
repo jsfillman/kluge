@@ -11,7 +11,6 @@ fn context() -> Run {
             allow: vec!["busybox".to_string()],
             require_digest: false,
             pull_ok: true,
-            live_names: Vec::new(),
             teams: Vec::new(),
             caller: Some("ada".to_string()),
             max_wall_secs: 8 * 60 * 60,
@@ -71,6 +70,8 @@ fn logs(name: &str) -> (u16, String) {
         state.apiserver = Some(apiserver());
         for run in ["say", "pair", "cold", "waiting"] {
             state.runs.push(StoredRun {
+                number: 0,
+                from: String::new(),
                 name: run.to_string(),
                 yaml: String::new(),
                 log: String::new(),

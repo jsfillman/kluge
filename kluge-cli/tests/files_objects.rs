@@ -19,7 +19,6 @@ fn a_fetched_object_is_not_written_back() {
             allow: Vec::new(),
             require_digest: false,
             pull_ok: true,
-            live_names: Vec::new(),
             teams: Vec::new(),
             caller: None,
             max_wall_secs: 3600,

@@ -26,7 +26,6 @@ fn api(root: &Path, store: Option<TeamStore>) -> (Handle, String) {
             allow: vec![String::new()],
             require_digest: false,
             pull_ok: true,
-            live_names: Vec::new(),
             teams: Vec::new(),
             caller: Some("kluge".to_string()),
             max_wall_secs: 8 * 60 * 60,

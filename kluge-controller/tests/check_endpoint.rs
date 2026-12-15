@@ -8,7 +8,6 @@ fn context() -> Run {
             allow: vec!["registry.example.com/".to_string()],
             require_digest: false,
             pull_ok: true,
-            live_names: Vec::new(),
             teams: vec!["kernel-search".to_string()],
             caller: Some("ada".to_string()),
             max_wall_secs: 8 * 60 * 60,

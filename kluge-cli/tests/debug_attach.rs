@@ -16,13 +16,13 @@ impl CheckClient for Api {
     fn check(&self, _: &kluge_check::Spec) -> Result<Vec<kluge_check::Diagnostic>, String> {
         Ok(Vec::new())
     }
-    fn submit(&self, spec: &kluge_check::Spec) -> Result<String, String> {
+    fn submit(&self, spec: &kluge_check::Spec) -> Result<kluge_cli::Submitted, String> {
         *self.submitted.lock().unwrap() = Some(Submitted {
             across: spec.across,
             count: spec.on.as_ref().map(|shape| shape.count).unwrap_or(0),
             run: spec.run.clone(),
         });
-        Ok("debug".to_string())
+        Ok(kluge_cli::Submitted::default())
     }
     fn attach(&self, name: &str) -> Result<String, String> {
         let target = format!("pod/{name}");

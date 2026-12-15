@@ -111,7 +111,7 @@ Applied to the rows below, that rule gives this order from here: E23-T1, E23-T2,
 | [E24-T7](E24-T7.md) | done | E24-T6, E17-T2 | Logs from the pod |
 | [E25-T5](E25-T5.md) | done | E24-T7 | The stream prints each line once and ends |
 | [E24-T8](E24-T8.md) | done | E24-T6 | Cancel deletes |
-| [E24-T16](E24-T16.md) | later | E24-T8 | A cancel survives a restart, and a name in use is refused |
+| [E24-T16](E24-T16.md) | done | E24-T8, E25-T4 | Every run has a number, and a cancel survives a restart |
 | [E24-T17](E24-T17.md) | done | E24-T13, E25-T6 | The launch files run |
 | [E24-T9](E24-T9.md) | done | E24-T7, E24-T8, E24-T13, E25-T2, E25-T6, E24-T17 | First-build acceptance on the local cluster |
 | [E24-T14](E24-T14.md) | later | E24-T9 | Kueue reads the priority |

@@ -80,10 +80,18 @@ pub struct MemoryCluster {
     pub created: Vec<String>,
     pub deleted: Vec<String>,
     pub site: kluge_check::Site,
+    /// The highest number this controller has given.
+    pub last: u64,
+    /// Whether the records were read since the start.
+    pub records_read: bool,
 }
 
 pub struct StoredRun {
+    /// 0 for a Job that Kluge did not number.
+    pub number: u64,
     pub name: String,
+    /// The uid of the `Run` object it came from. Empty when there is none.
+    pub from: String,
     pub yaml: String,
     pub log: String,
     pub deleted: bool,
@@ -95,6 +103,21 @@ pub struct StoredRun {
     pub across: u32,
     /// The wall time asked for, in seconds. 0 when it is not known.
     pub wall: u64,
+}
+
+impl StoredRun {
+    /// What its Job or JobSet is called.
+    fn object(&self) -> String {
+        kluge_check::object_name(&self.name, self.number)
+    }
+
+    fn label(&self) -> String {
+        kluge_check::run_label(&self.name, self.number)
+    }
+
+    fn unfinished(&self) -> bool {
+        !self.deleted && matches!(self.state.as_str(), "pending" | "running")
+    }
 }
 
 pub struct State {
@@ -167,6 +190,11 @@ pub fn poll_once(base: &str, state: &mut State) -> Result<(), String> {
         )?,
         pods: items_of(&pods, "PodList"),
     };
+    if !state.cluster.records_read {
+        let records = list_of(base, RECORDS, "ConfigMapList")?;
+        read_records(state, &live, &records);
+        state.cluster.records_read = true;
+    }
     rebuild_runs(state, &live);
     let list: serde_json::Value = serde_json::from_str(&runs).map_err(|err| err.to_string())?;
     for item in list
@@ -185,12 +213,13 @@ pub fn poll_once(base: &str, state: &mut State) -> Result<(), String> {
             continue;
         };
         let name = spec.name.clone().unwrap_or_else(|| "kluge".to_string());
-        if live.owner_of(&name).is_some() {
-            // The Job or JobSet is already there. Do not post a second one.
-            continue;
-        }
-        if state.runs.iter().any(|run| run.name == name && run.deleted) {
-            // Cancelled. The Run object stays as the record.
+        let from = ["/metadata/uid", "/metadata/name"]
+            .iter()
+            .find_map(|at| item.pointer(at)?.as_str())
+            .unwrap_or(&name);
+        // It has its run, live or cancelled. One with no number has only
+        // its name to be known by.
+        if state.runs.iter().any(|run| run.from == from || (run.number == 0 && run.name == name)) {
             continue;
         }
         let run = Run {
@@ -200,18 +229,7 @@ pub fn poll_once(base: &str, state: &mut State) -> Result<(), String> {
             quota: state.context.quota,
             fs: state.context.fs.clone(),
         };
-        let before = state.cluster.created.len();
-        if sync(&run, &mut state.cluster) && state.cluster.created.len() > before {
-            let yaml = state.cluster.created.last().cloned().unwrap_or_default();
-            let refused = match state.apiserver.clone() {
-                Some(base) => HttpCluster { base }.create(&yaml).err(),
-                None => None,
-            };
-            if !state.runs.iter().any(|item| item.name == name) {
-                let explain = refused.unwrap_or_else(|| explain_of(&admit(&run)));
-                push_run(state, &run.spec, yaml, explain);
-            }
-        }
+        let _ = start(state, &run, from);
     }
     read_states(state, &live);
     Ok(())
@@ -378,9 +396,13 @@ fn rebuild_runs(state: &mut State, live: &Live) {
         let Some(name) = item.pointer("/metadata/name").and_then(|value| value.as_str()) else {
             continue;
         };
-        if state.runs.iter().any(|run| run.name == name) {
+        if state.runs.iter().any(|run| run.object() == name) {
             continue;
         }
+        // Numbered, and its record is gone.
+        let label = |key: &str| item.pointer("/metadata/labels")?.get(key)?.as_str();
+        let number = label("kluge.dev/run").and_then(|number| number.parse().ok()).unwrap_or(0);
+        let name = label("kluge.dev/name").unwrap_or(name);
         let gpus = if jobset {
             item.pointer("/spec/replicatedJobs")
                 .and_then(|value| value.as_array())
@@ -395,6 +417,8 @@ fn rebuild_runs(state: &mut State, live: &Live) {
             gpus_in(item.pointer("/spec/template/spec"))
         };
         state.runs.push(StoredRun {
+            number,
+            from: String::new(),
             name: name.to_string(),
             yaml: String::new(),
             log: String::new(),
@@ -413,6 +437,166 @@ fn rebuild_runs(state: &mut State, live: &Live) {
             wall: 0,
         });
     }
+    state.runs.sort_by_key(|run| run.number);
+}
+
+const RECORDS: &str = "/api/v1/namespaces/kluge/configmaps?labelSelector=kluge.dev/run";
+
+fn number_of(record: &serde_json::Value) -> Option<u64> {
+    record.pointer("/metadata/labels")?.get("kluge.dev/run")?.as_str()?.parse().ok()
+}
+
+/// After a restart the runs are their records. One with no Job and no
+/// JobSet was cancelled.
+fn read_records(state: &mut State, live: &Live, records: &[serde_json::Value]) {
+    for record in records {
+        let Some(number) = number_of(record) else { continue };
+        if state.runs.iter().any(|run| run.number == number) {
+            continue;
+        }
+        let text = |key: &str| record["data"][key].as_str().unwrap_or("").to_string();
+        let count = |key: &str| text(key).parse::<u64>().unwrap_or(0);
+        let name = text("name");
+        let deleted = live.owner_of(&kluge_check::object_name(&name, number)).is_none();
+        state.runs.push(StoredRun {
+            number,
+            name,
+            from: text("from"),
+            yaml: String::new(),
+            log: String::new(),
+            deleted,
+            state: "pending".to_string(),
+            gpus: count("gpus"),
+            started: std::time::UNIX_EPOCH + std::time::Duration::from_secs(count("submitted")),
+            explain: String::new(),
+            across: count("across").max(1) as u32,
+            wall: count("for"),
+        });
+    }
+}
+
+/// The next number, held by a record only one run can create. A record
+/// that is refused still uses up its number, and comes back with why.
+fn claim(state: &mut State, spec: &Spec, from: &str) -> (u64, Option<String>) {
+    // The mounted team root, and not a list given by a test.
+    let count = state
+        .context
+        .fs
+        .existing
+        .is_empty()
+        .then(|| std::path::Path::new(&state.context.fs.root).join(".kluge-cache/last-run"));
+    let kept = count
+        .as_ref()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|text| text.trim().parse::<u64>().ok())
+        .unwrap_or(0);
+    let mut last = state.runs.iter().map(|run| run.number).fold(kept.max(state.cluster.last), u64::max);
+    loop {
+        let number = last + 1;
+        state.cluster.last = number;
+        let posted = match state.apiserver.as_deref() {
+            Some(base) => post_text(base, RECORDS, &record_of(spec, number, from)),
+            None => Ok(()),
+        };
+        match posted {
+            // Taken before this controller started. Skip past all of them.
+            Err(why) if why.starts_with("409") => {
+                let taken = state
+                    .apiserver
+                    .as_deref()
+                    .and_then(|base| list_of(base, RECORDS, "ConfigMapList").ok())
+                    .unwrap_or_default();
+                last = taken.iter().filter_map(number_of).fold(number, u64::max);
+            }
+            posted => {
+                if let Some(path) = count {
+                    let _ = path.parent().map(std::fs::create_dir_all);
+                    let _ = std::fs::write(path, number.to_string());
+                }
+                return (number, posted.err());
+            }
+        }
+    }
+}
+
+fn record_of(spec: &Spec, number: u64, from: &str) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    serde_json::json!({
+        "apiVersion": "v1",
+        "kind": "ConfigMap",
+        "metadata": {
+            "name": format!("run-{number}"),
+            "labels": { "kluge.dev/run": number.to_string() },
+        },
+        "data": {
+            "name": spec.name.as_deref().unwrap_or("kluge"),
+            "gpus": total_gpus(spec).to_string(),
+            "across": spec.across.max(1).to_string(),
+            "for": spec.duration.map_or(0, |wall| wall.as_secs()).to_string(),
+            "submitted": now.to_string(),
+            "from": from,
+        },
+    })
+    .to_string()
+}
+
+fn total_gpus(spec: &Spec) -> u64 {
+    u64::from(spec.on.as_ref().map_or(0, |shape| shape.count)) * u64::from(spec.across.max(1))
+}
+
+/// Admit a run, number it, and create it. The answer is its number.
+fn start(state: &mut State, run: &Run, from: &str) -> Result<u64, Vec<Diagnostic>> {
+    let decision = admit(run);
+    if !decision.accepted {
+        return Err(decision.diagnostics);
+    }
+    let (number, mut refused) = claim(state, &run.spec, from);
+    let yaml = render_for(run, number, &state.cluster);
+    state.cluster.created.push(yaml.clone());
+    if let (None, Some(base)) = (&refused, state.apiserver.clone()) {
+        refused = HttpCluster { base }.create(&yaml).err();
+    }
+    let explain = refused.unwrap_or_else(|| explain_of(&decision));
+    push_run(state, &run.spec, number, from, yaml, explain);
+    Ok(number)
+}
+
+/// The run a path names: a number, or the latest with a name.
+fn find_run<'a>(runs: &'a [StoredRun], token: &str) -> Option<&'a StoredRun> {
+    if let Ok(number) = token.parse::<u64>() {
+        return runs.iter().find(|run| run.number == number && number > 0);
+    }
+    runs.iter().filter(|run| run.name == token).max_by_key(|run| run.number)
+}
+
+/// Cancel what a path names. A name has to mean one unfinished run.
+fn cancel(state: &mut State, token: &str) -> (u16, String) {
+    let unfinished: Vec<&StoredRun> = state.runs.iter().filter(|run| run.name == token && run.unfinished()).collect();
+    if unfinished.len() > 1 {
+        let list: Vec<String> = unfinished.iter().map(|run| format!("{} is {}", run.label(), run.state)).collect();
+        return (409, format!("{}. Nothing was cancelled. Cancel one by its number.", list.join(", ")));
+    }
+    let Some(run) = unfinished.first().copied().or_else(|| find_run(&state.runs, token)) else {
+        return (404, format!("unknown run {token}"));
+    };
+    let (number, object, label) = (run.number, run.object(), run.label());
+    if !run.deleted && !run.unfinished() {
+        return (400, format!("{label} has already {}", run.state));
+    }
+    if let Some(base) = state.apiserver.as_deref() {
+        if let Err(err) = cancel_live(base, &object) {
+            return (400, err);
+        }
+    }
+    if let Some(run) = state.runs.iter_mut().find(|run| run.number == number && run.object() == object) {
+        run.deleted = true;
+        run.state = "cancelled".to_string();
+        run.explain.clear();
+    }
+    state.cluster.deleted.push(object);
+    (200, label)
 }
 
 fn read_states(state: &mut State, live: &Live) {
@@ -421,17 +605,17 @@ fn read_states(state: &mut State, live: &Live) {
             run.state = "cancelled".to_string();
             continue;
         }
-        let Some(now) = live.state_of(&run.name) else {
+        let Some(now) = live.state_of(&run.object()) else {
             continue;
         };
         run.state = now.to_string();
         run.explain.clear();
         if now == "pending" {
             let workload = live
-                .workload_of(&run.name)
+                .workload_of(&run.object())
                 .map(|value| value.to_string())
                 .unwrap_or_else(|| "{}".to_string());
-            let pods = serde_json::json!({ "items": live.pods_of(&run.name) }).to_string();
+            let pods = serde_json::json!({ "items": live.pods_of(&run.object()) }).to_string();
             run.explain = kluge_check::pending_reason(&workload, &pods).unwrap_or_default();
         }
     }
@@ -451,15 +635,17 @@ pub fn sync(run: &Run, cluster: &mut MemoryCluster) -> bool {
     if cluster.created.iter().any(|yaml| yaml.contains(&marker)) {
         return true;
     }
+    let yaml = render_for(run, 0, cluster);
+    cluster.created.push(yaml);
+    true
+}
+
+fn render_for(run: &Run, number: u64, cluster: &MemoryCluster) -> String {
     let site = kluge_check::Site {
         root: Some(run.fs.root.clone()),
         ..cluster.site.clone()
     };
-    cluster
-        .created
-        .push(kluge_check::render_at(&run.spec, "kluge", 0, &site));
-    let _ = name;
-    true
+    kluge_check::render_run(&run.spec, number, "kluge", 0, &site)
 }
 
 pub fn open(context: Run) -> std::io::Result<Handle> {
@@ -671,42 +857,30 @@ fn dispatch(
         ("GET", "/pool") => (200, pool_json(&state.context.nodes)),
         ("GET", path) if path.starts_with("/runs/") && path.ends_with("/explain") => {
             let name = &path["/runs/".len()..path.len() - "/explain".len()];
-            match state.runs.iter().find(|run| run.name == name && !run.deleted) {
+            match find_run(&state.runs, name).filter(|run| !run.deleted) {
                 Some(run) => (200, explain_body(run)),
                 None => (404, String::new()),
             }
         }
         ("GET", path) if path.starts_with("/runs/") && path.ends_with("/attach") => {
             let name = &path["/runs/".len()..path.len() - "/attach".len()];
-            match state.runs.iter().find(|run| run.name == name && !run.deleted) {
-                Some(run) => (200, format!("pod/{}", run.name)),
+            match find_run(&state.runs, name).filter(|run| !run.deleted) {
+                Some(run) => (200, format!("pod/{}", run.object())),
                 None => (404, String::new()),
             }
         }
         ("GET", path) if path.starts_with("/runs/") && path.ends_with("/logs") => {
             let name = &path["/runs/".len()..path.len() - "/logs".len()];
-            match state.runs.iter().find(|run| run.name == name) {
+            match find_run(&state.runs, name) {
                 Some(run) => match state.apiserver.as_deref() {
-                    Some(base) => (200, pod_log(base, name)),
+                    Some(base) => (200, pod_log(base, &run.object())),
                     None => (200, run.log.clone()),
                 },
                 None => (404, String::new()),
             }
         }
         ("DELETE", path) if path.starts_with("/runs/") => {
-            let name = path.trim_start_matches("/runs/").to_string();
-            if let Some(base) = state.apiserver.clone() {
-                if let Err(err) = cancel_live(&base, &name) {
-                    return (400, err);
-                }
-            }
-            state.cluster.deleted.push(name.clone());
-            if let Some(run) = state.runs.iter_mut().find(|run| run.name == name) {
-                run.deleted = true;
-                run.state = "cancelled".to_string();
-                run.explain.clear();
-            }
-            (200, name)
+            cancel(&mut state, path.trim_start_matches("/runs/"))
         }
         _ => (404, String::new()),
     }
@@ -725,38 +899,32 @@ fn post_run(body: &str, state: &mut State) -> (u16, String) {
         quota: state.context.quota,
         fs: state.context.fs.clone(),
     };
-    if !sync(&run, &mut state.cluster) {
-        let decision = admit(&run);
-        return (
-            400,
-            serde_json::to_string(&decision.diagnostics).unwrap_or_else(|_| "[]".to_string()),
-        );
+    let also: Vec<u64> = state
+        .runs
+        .iter()
+        .filter(|run| run.name == name && run.unfinished())
+        .map(|run| run.number)
+        .collect();
+    match start(state, &run, "") {
+        Ok(number) => (200, serde_json::json!({ "name": name, "number": number, "also": also }).to_string()),
+        Err(diagnostics) => (400, serde_json::to_string(&diagnostics).unwrap_or_else(|_| "[]".to_string())),
     }
-    if !state.runs.iter().any(|item| item.name == name) {
-        let yaml = state.cluster.created.last().cloned().unwrap_or_default();
-        let refused = match state.apiserver.clone() {
-            Some(base) => HttpCluster { base }.create(&yaml).err(),
-            None => None,
-        };
-        let explain = refused.unwrap_or_else(|| explain_of(&admit(&run)));
-        push_run(state, &run.spec, yaml, explain);
-    }
-    (200, serde_json::json!({ "name": name }).to_string())
 }
 
-fn push_run(state: &mut State, spec: &Spec, yaml: String, explain: String) {
+fn push_run(state: &mut State, spec: &Spec, number: u64, from: &str, yaml: String, explain: String) {
+    let name = spec.name.as_deref().unwrap_or("kluge");
     if let Some(store) = &state.store {
-        let name = spec.name.as_deref().unwrap_or("kluge");
-        store.remember(name, spec.dir.as_deref(), spec.into.as_deref());
+        store.remember(&kluge_check::object_name(name, number), spec.dir.as_deref(), spec.into.as_deref());
     }
-    let per = spec.on.as_ref().map(|shape| shape.count).unwrap_or(0);
     state.runs.push(StoredRun {
-        name: spec.name.clone().unwrap_or_else(|| "kluge".to_string()),
+        number,
+        from: from.to_string(),
+        name: name.to_string(),
         yaml,
         log: String::new(),
         deleted: false,
         state: "pending".to_string(),
-        gpus: u64::from(per) * u64::from(spec.across.max(1)),
+        gpus: total_gpus(spec),
         started: std::time::SystemTime::now(),
         explain,
         across: spec.across.max(1),
@@ -817,6 +985,7 @@ fn runs_json(runs: &[StoredRun]) -> String {
                 .map(|wait| wait.as_secs())
                 .unwrap_or(0);
             serde_json::json!({
+                "number": run.number,
                 "name": run.name,
                 "state": run.state,
                 "gpus": run.gpus,
@@ -977,7 +1146,13 @@ fn answer(stream: &mut std::net::TcpStream, state: &std::sync::Mutex<State>) {
         rest,
         left: content_length(&head) as u64,
     };
-    let store = state.lock().expect("api state").store.clone();
+    let (store, object) = {
+        let state = state.lock().expect("api state");
+        let run = path.strip_prefix("/runs/").and_then(|rest| rest.strip_suffix("/outputs"));
+        (state.store.clone(), run.and_then(|token| find_run(&state.runs, token)).map(StoredRun::object))
+    };
+    // The store knows a run by what its Job is called.
+    let path = object.map_or(path, |object| format!("/runs/{object}/outputs"));
     let reply = match store {
         Some(store) if TeamStore::routes(&path) => {
             let range = head.lines().find_map(|line| {
@@ -1000,6 +1175,7 @@ fn answer(stream: &mut std::net::TcpStream, state: &std::sync::Mutex<State>) {
     let reason = match reply.status {
         200 => "OK",
         404 => "Not Found",
+        409 => "Conflict",
         _ => "Bad Request",
     };
     let length = match &reply.body {

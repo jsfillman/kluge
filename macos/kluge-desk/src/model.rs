@@ -12,6 +12,8 @@ pub struct Machine {
 /// One run, as a row of `GET /runs`, with its wait estimate when it has one.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
+    /// 0 for a run Kluge did not number.
+    pub number: u64,
     pub name: String,
     pub state: String,
     pub gpus: u32,
@@ -28,6 +30,11 @@ pub struct Row {
 }
 
 impl Row {
+    /// What names this run and no other: its number, or else its name.
+    pub fn key(&self) -> String {
+        if self.number == 0 { self.name.clone() } else { self.number.to_string() }
+    }
+
     pub fn running(&self) -> bool {
         self.state == "running"
     }
@@ -63,7 +70,7 @@ pub struct View {
     /// Live runs first, running before waiting, then the finished ones,
     /// the youngest first.
     pub rows: Vec<Row>,
-    /// The selected run's name.
+    /// The selected run's key.
     pub selected: Option<String>,
     /// The selected run's log.
     pub log: String,
@@ -71,7 +78,7 @@ pub struct View {
     pub error: Option<String>,
     /// True once a read has succeeded.
     pub loaded: bool,
-    /// Names in the order first seen, which is each run's palette index.
+    /// Keys in the order first seen, which is each run's palette index.
     seen: Vec<String>,
 }
 
@@ -92,7 +99,7 @@ impl View {
 
     pub fn selected_row(&self) -> Option<&Row> {
         let name = self.selected.as_deref()?;
-        self.rows.iter().find(|row| row.name == name)
+        self.rows.iter().find(|row| row.key() == name)
     }
 
     /// The GPUs each waiting run asks for, as (row index, GPUs).
@@ -146,8 +153,12 @@ impl View {
             .flatten()
             .map(|run| {
                 let name = text_of(&run["name"]);
-                let wait = waits.iter().find(|wait| wait["name"] == name.as_str());
+                let run_number = number(&run["number"]);
+                let wait = waits
+                    .iter()
+                    .find(|wait| wait["name"] == name.as_str() && number(&wait["number"]) == run_number);
                 Row {
+                    number: run_number,
                     color: 0,
                     state: text_of(&run["state"]),
                     gpus: number(&run["gpus"]) as u32,
@@ -176,15 +187,16 @@ impl View {
         // A colour for each run, in the order first shown, so the first
         // live runs take the three accents.
         for row in &mut rows {
-            if !self.seen.contains(&row.name) {
-                self.seen.push(row.name.clone());
+            let key = row.key();
+            if !self.seen.contains(&key) {
+                self.seen.push(key.clone());
             }
-            row.color = self.seen.iter().position(|seen| *seen == row.name).unwrap_or(0);
+            row.color = self.seen.iter().position(|seen| *seen == key).unwrap_or(0);
         }
         self.rows = rows;
         self.cells = self.fill();
         if self.selected_row().is_none() {
-            self.selected = self.rows.first().map(|row| row.name.clone());
+            self.selected = self.rows.first().map(Row::key);
             self.log.clear();
         }
         self.error = None;
@@ -210,7 +222,7 @@ impl View {
 
     /// Select a run. This is the only thing a click does.
     pub fn select(&mut self, name: &str) -> bool {
-        if self.selected.as_deref() == Some(name) || !self.rows.iter().any(|row| row.name == name) {
+        if self.selected.as_deref() == Some(name) || !self.rows.iter().any(|row| row.key() == name) {
             return false;
         }
         self.selected = Some(name.to_string());
