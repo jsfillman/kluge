@@ -177,6 +177,10 @@ pub fn poll_once(base: &str, state: &mut State) -> Result<(), String> {
             // The Job or JobSet is already there. Do not post a second one.
             continue;
         }
+        if state.runs.iter().any(|run| run.name == name && run.deleted) {
+            // Cancelled. The Run object stays as the record.
+            continue;
+        }
         let run = Run {
             spec,
             view: state.context.view.clone(),
@@ -280,6 +284,24 @@ impl Live {
         });
         Some(if running { "running" } else { "pending" })
     }
+}
+
+/// Delete the run's JobSet or Job, then its ConfigMap. Gone already is fine.
+fn cancel_live(base: &str, name: &str) -> Result<(), String> {
+    let jobset = format!("/apis/jobset.x-k8s.io/v1alpha2/namespaces/kluge/jobsets/{name}");
+    let owner = if http_get(base, &jobset).is_ok() {
+        jobset
+    } else {
+        format!("/apis/batch/v1/namespaces/kluge/jobs/{name}")
+    };
+    let files = format!("/api/v1/namespaces/kluge/configmaps/{name}-kluge");
+    for path in [format!("{owner}?propagationPolicy=Background"), files] {
+        match request(base, "DELETE", &path, None, "") {
+            Err(err) if !err.starts_with("404") => return Err(err),
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 /// The log of the run's rank-0 pod, read now. Empty when there is no pod
@@ -663,9 +685,16 @@ fn dispatch(
         }
         ("DELETE", path) if path.starts_with("/runs/") => {
             let name = path.trim_start_matches("/runs/").to_string();
+            if let Some(base) = state.apiserver.clone() {
+                if let Err(err) = cancel_live(&base, &name) {
+                    return (400, err);
+                }
+            }
             state.cluster.deleted.push(name.clone());
             if let Some(run) = state.runs.iter_mut().find(|run| run.name == name) {
                 run.deleted = true;
+                run.state = "cancelled".to_string();
+                run.explain.clear();
             }
             (200, name)
         }
@@ -750,7 +779,6 @@ fn runs_json(runs: &[StoredRun]) -> String {
     let now = std::time::SystemTime::now();
     let rows: Vec<_> = runs
         .iter()
-        .filter(|run| !run.deleted)
         .map(|run| {
             let age = now
                 .duration_since(run.started)
