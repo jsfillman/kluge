@@ -1,0 +1,300 @@
+{
+ "kind": "JobList",
+ "apiVersion": "batch/v1",
+ "items": [
+  {
+   "metadata": {
+    "name": "bad",
+    "namespace": "kluge",
+    "labels": {
+     "kueue.x-k8s.io/priority": "0",
+     "kueue.x-k8s.io/queue-name": "kluge"
+    }
+   },
+   "spec": {
+    "suspend": false,
+    "template": {
+     "spec": {
+      "containers": [
+       {
+        "name": "kluge",
+        "resources": {
+         "limits": {
+          "memory": "256Mi",
+          "nvidia.com/gpu": "1"
+         },
+         "requests": {
+          "memory": "256Mi",
+          "nvidia.com/gpu": "1"
+         }
+        }
+       }
+      ]
+     }
+    }
+   },
+   "status": {
+    "conditions": [
+     {
+      "type": "Suspended",
+      "status": "False",
+      "reason": "JobResumed",
+      "message": "Job resumed"
+     },
+     {
+      "type": "FailureTarget",
+      "status": "True",
+      "reason": "BackoffLimitExceeded",
+      "message": "Job has reached the specified backoff limit"
+     },
+     {
+      "type": "Failed",
+      "status": "True",
+      "reason": "BackoffLimitExceeded",
+      "message": "Job has reached the specified backoff limit"
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "name": "good",
+    "namespace": "kluge",
+    "labels": {
+     "kueue.x-k8s.io/priority": "0",
+     "kueue.x-k8s.io/queue-name": "kluge"
+    }
+   },
+   "spec": {
+    "suspend": false,
+    "template": {
+     "spec": {
+      "containers": [
+       {
+        "name": "kluge",
+        "resources": {
+         "limits": {
+          "memory": "256Mi",
+          "nvidia.com/gpu": "1"
+         },
+         "requests": {
+          "memory": "256Mi",
+          "nvidia.com/gpu": "1"
+         }
+        }
+       }
+      ]
+     }
+    }
+   },
+   "status": {
+    "conditions": [
+     {
+      "type": "Suspended",
+      "status": "False",
+      "reason": "JobResumed",
+      "message": "Job resumed"
+     },
+     {
+      "type": "SuccessCriteriaMet",
+      "status": "True",
+      "reason": "CompletionsReached",
+      "message": "Reached expected number of succeeded pods"
+     },
+     {
+      "type": "Complete",
+      "status": "True",
+      "reason": "CompletionsReached",
+      "message": "Reached expected number of succeeded pods"
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "name": "held",
+    "namespace": "kluge",
+    "labels": {
+     "kueue.x-k8s.io/priority": "0",
+     "kueue.x-k8s.io/queue-name": "kluge"
+    }
+   },
+   "spec": {
+    "suspend": false,
+    "template": {
+     "spec": {
+      "containers": [
+       {
+        "name": "kluge",
+        "resources": {
+         "limits": {
+          "memory": "256Mi",
+          "nvidia.com/gpu": "4"
+         },
+         "requests": {
+          "memory": "256Mi",
+          "nvidia.com/gpu": "4"
+         }
+        }
+       }
+      ]
+     }
+    }
+   },
+   "status": {
+    "conditions": [
+     {
+      "type": "Suspended",
+      "status": "False",
+      "reason": "JobResumed",
+      "message": "Job resumed"
+     },
+     {
+      "type": "SuccessCriteriaMet",
+      "status": "True",
+      "reason": "CompletionsReached",
+      "message": "Reached expected number of succeeded pods"
+     },
+     {
+      "type": "Complete",
+      "status": "True",
+      "reason": "CompletionsReached",
+      "message": "Reached expected number of succeeded pods"
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "name": "wide-workers-0",
+    "namespace": "kluge",
+    "labels": {
+     "jobset.sigs.k8s.io/global-replicas": "2",
+     "jobset.sigs.k8s.io/job-global-index": "0",
+     "jobset.sigs.k8s.io/job-index": "0",
+     "jobset.sigs.k8s.io/job-key": "bd82a58888224661497f6e9cf2a3532cb8382017",
+     "jobset.sigs.k8s.io/jobset-name": "wide",
+     "jobset.sigs.k8s.io/replicatedjob-name": "workers",
+     "jobset.sigs.k8s.io/replicatedjob-replicas": "2",
+     "jobset.sigs.k8s.io/restart-attempt": "0"
+    },
+    "ownerReferences": [
+     {
+      "kind": "JobSet",
+      "name": "wide"
+     }
+    ]
+   },
+   "spec": {
+    "suspend": false,
+    "template": {
+     "spec": {
+      "containers": [
+       {
+        "name": "kluge",
+        "resources": {
+         "limits": {
+          "memory": "256Mi",
+          "nvidia.com/gpu": "4"
+         },
+         "requests": {
+          "memory": "256Mi",
+          "nvidia.com/gpu": "4"
+         }
+        }
+       }
+      ]
+     }
+    }
+   },
+   "status": {
+    "conditions": [
+     {
+      "type": "Suspended",
+      "status": "False",
+      "reason": "JobResumed",
+      "message": "Job resumed"
+     },
+     {
+      "type": "SuccessCriteriaMet",
+      "status": "True",
+      "reason": "CompletionsReached",
+      "message": "Reached expected number of succeeded pods"
+     },
+     {
+      "type": "Complete",
+      "status": "True",
+      "reason": "CompletionsReached",
+      "message": "Reached expected number of succeeded pods"
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "name": "wide-workers-1",
+    "namespace": "kluge",
+    "labels": {
+     "jobset.sigs.k8s.io/global-replicas": "2",
+     "jobset.sigs.k8s.io/job-global-index": "1",
+     "jobset.sigs.k8s.io/job-index": "1",
+     "jobset.sigs.k8s.io/job-key": "b34044a00688caffed6db7fca13ac5a8e37f1b46",
+     "jobset.sigs.k8s.io/jobset-name": "wide",
+     "jobset.sigs.k8s.io/replicatedjob-name": "workers",
+     "jobset.sigs.k8s.io/replicatedjob-replicas": "2",
+     "jobset.sigs.k8s.io/restart-attempt": "0"
+    },
+    "ownerReferences": [
+     {
+      "kind": "JobSet",
+      "name": "wide"
+     }
+    ]
+   },
+   "spec": {
+    "suspend": false,
+    "template": {
+     "spec": {
+      "containers": [
+       {
+        "name": "kluge",
+        "resources": {
+         "limits": {
+          "memory": "256Mi",
+          "nvidia.com/gpu": "4"
+         },
+         "requests": {
+          "memory": "256Mi",
+          "nvidia.com/gpu": "4"
+         }
+        }
+       }
+      ]
+     }
+    }
+   },
+   "status": {
+    "conditions": [
+     {
+      "type": "Suspended",
+      "status": "False",
+      "reason": "JobResumed",
+      "message": "Job resumed"
+     },
+     {
+      "type": "SuccessCriteriaMet",
+      "status": "True",
+      "reason": "CompletionsReached",
+      "message": "Reached expected number of succeeded pods"
+     },
+     {
+      "type": "Complete",
+      "status": "True",
+      "reason": "CompletionsReached",
+      "message": "Reached expected number of succeeded pods"
+     }
+    ]
+   }
+  }
+ ]
+}

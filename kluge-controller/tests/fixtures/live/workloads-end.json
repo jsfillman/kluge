@@ -1,0 +1,150 @@
+{
+ "kind": "WorkloadList",
+ "apiVersion": "kueue.x-k8s.io/v1beta1",
+ "items": [
+  {
+   "metadata": {
+    "name": "job-bad-f7b32",
+    "namespace": "kluge",
+    "labels": {},
+    "ownerReferences": [
+     {
+      "kind": "Job",
+      "name": "bad"
+     }
+    ]
+   },
+   "spec": {},
+   "status": {
+    "conditions": [
+     {
+      "message": "Quota reserved in ClusterQueue kluge",
+      "reason": "QuotaReserved",
+      "status": "True",
+      "type": "QuotaReserved"
+     },
+     {
+      "message": "The workload is admitted",
+      "reason": "Admitted",
+      "status": "True",
+      "type": "Admitted"
+     },
+     {
+      "message": "Job has reached the specified backoff limit",
+      "reason": "Failed",
+      "status": "True",
+      "type": "Finished"
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "name": "job-good-30d6b",
+    "namespace": "kluge",
+    "labels": {},
+    "ownerReferences": [
+     {
+      "kind": "Job",
+      "name": "good"
+     }
+    ]
+   },
+   "spec": {},
+   "status": {
+    "conditions": [
+     {
+      "message": "Quota reserved in ClusterQueue kluge",
+      "reason": "QuotaReserved",
+      "status": "True",
+      "type": "QuotaReserved"
+     },
+     {
+      "message": "The workload is admitted",
+      "reason": "Admitted",
+      "status": "True",
+      "type": "Admitted"
+     },
+     {
+      "message": "Reached expected number of succeeded pods",
+      "reason": "Succeeded",
+      "status": "True",
+      "type": "Finished"
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "name": "job-held-bd5d6",
+    "namespace": "kluge",
+    "labels": {},
+    "ownerReferences": [
+     {
+      "kind": "Job",
+      "name": "held"
+     }
+    ]
+   },
+   "spec": {},
+   "status": {
+    "conditions": [
+     {
+      "message": "Quota reserved in ClusterQueue kluge",
+      "reason": "QuotaReserved",
+      "status": "True",
+      "type": "QuotaReserved"
+     },
+     {
+      "message": "The workload is admitted",
+      "reason": "Admitted",
+      "status": "True",
+      "type": "Admitted"
+     },
+     {
+      "message": "Reached expected number of succeeded pods",
+      "reason": "Succeeded",
+      "status": "True",
+      "type": "Finished"
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "name": "jobset-wide-c9afb",
+    "namespace": "kluge",
+    "labels": {},
+    "ownerReferences": [
+     {
+      "kind": "JobSet",
+      "name": "wide"
+     }
+    ]
+   },
+   "spec": {},
+   "status": {
+    "conditions": [
+     {
+      "message": "Quota reserved in ClusterQueue kluge",
+      "reason": "QuotaReserved",
+      "status": "True",
+      "type": "QuotaReserved"
+     },
+     {
+      "message": "The workload is admitted",
+      "reason": "Admitted",
+      "status": "True",
+      "type": "Admitted"
+     },
+     {
+      "message": "jobset completed successfully",
+      "reason": "Succeeded",
+      "status": "True",
+      "type": "Finished"
+     }
+    ]
+   }
+  }
+ ]
+}

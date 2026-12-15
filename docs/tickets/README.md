@@ -104,7 +104,7 @@ Applied to the rows below, that rule gives this order from here: E23-T1, E23-T2,
 | [E24-T5](E24-T5.md) | done | E24-T3, E24-T4 | Kueue admits what Kluge renders |
 | [E24-T13](E24-T13.md) | done | E24-T5 | The host names resolve |
 | [E24-T15](E24-T15.md) | done | E24-T5 | A failed run fails once |
-| [E24-T6](E24-T6.md) | open | E24-T5, E18-T3 | Run state from live objects |
+| [E24-T6](E24-T6.md) | done | E24-T5, E18-T3 | Run state from live objects |
 | [E24-T7](E24-T7.md) | open | E24-T6, E17-T2 | Logs from the pod |
 | [E24-T8](E24-T8.md) | open | E24-T6 | Cancel deletes |
 | [E24-T9](E24-T9.md) | open | E24-T7, E24-T8, E24-T13, E25-T2 | First-build acceptance on the local cluster |

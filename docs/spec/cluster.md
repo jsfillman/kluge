@@ -158,11 +158,13 @@ Everything above this heading can be tested against a recorded server. This sect
 
 **Reading a response.** The client reads the status line. A status of 400 or above is an error that carries the response body. A `Transfer-Encoding: chunked` body is decoded before it is parsed. A create is `POST` with `Content-Type: application/yaml`. An error from the API server is kept on the run as its explain line. It is not dropped.
 
-**What the service account may do.** Cluster-wide: list nodes and pods. In the `kluge` namespace: get, list, and watch `runs`; create, get, list, and delete `jobs`, `jobsets`, and `configmaps`; get and list `pods` and `pods/log`. On the one `ValidatingWebhookConfiguration` named `kluge-runs`: get and patch. Nothing else.
+**What the service account may do.** Cluster-wide: list nodes and pods. In the `kluge` namespace: get, list, and watch `runs`; create, get, list, and delete `jobs`, `jobsets`, and `configmaps`; get and list `pods` and `pods/log`; get and list Kueue `workloads`. On the one `ValidatingWebhookConfiguration` named `kluge-runs`: get and patch. Nothing else.
 
 **The webhook.** The webhook's `clientConfig.service.port` is 8443. On start the controller patches its CA bundle into `kluge-runs`. Until that patch lands, `failurePolicy: Fail` refuses every `Run`. `webhook.caBundle` in the chart stays empty unless an admin pins one. When it is empty the chart renders no `caBundle` field, so an upgrade of the chart does not erase the one the controller patched.
 
-**State.** Each poll also lists the Jobs, JobSets, and Pods in the `kluge` namespace. A run is `pending` while its Job is suspended or has no running pod, `running` when a pod is running, `succeeded` or `failed` from the Job's condition, and `cancelled` after cancel. A pending run's explain line comes from the Kueue workload and the pod, through the function E18-T3 already tests.
+**State.** Each poll also lists the Jobs, JobSets, and Kueue workloads in the `kluge` namespace, and reads that namespace's pods from the pod list it already has. A run is `pending` while its Job is suspended or has no running pod, `running` when a pod is running, `succeeded` or `failed` from the Job's `Complete` or `Failed` condition (the JobSet's `Completed` or `Failed`), and `cancelled` after cancel. A pending run's explain line comes from the Kueue workload and the pod, through the function E18-T3 already tests. A run that is not pending has no explain line.
+
+The controller keeps its runs in memory. After a restart the same poll rebuilds them: every Job with no owner and every JobSet in the namespace is a run, with its name, its GPUs from the pod template, and its state. A `Run` object whose Job or JobSet already exists is not posted again. A rebuilt run's age starts at the restart.
 
 **Logs.** `GET /runs/<name>/logs` returns the log of the run's rank-0 pod from `/api/v1/namespaces/kluge/pods/<pod>/log`. A run with no pod yet returns an empty body and status 200.
 

@@ -141,6 +141,21 @@ pub fn poll_once(base: &str, state: &mut State) -> Result<(), String> {
     let pods = http_get(base, "/api/v1/pods")?;
     let runs = http_get(base, "/apis/kluge.dev/v1/namespaces/kluge/runs")?;
     apply_pool(state, &nodes, &pods)?;
+    let live = Live {
+        jobs: list_of(base, "/apis/batch/v1/namespaces/kluge/jobs", "JobList")?,
+        jobsets: list_of(
+            base,
+            "/apis/jobset.x-k8s.io/v1alpha2/namespaces/kluge/jobsets",
+            "JobSetList",
+        )?,
+        workloads: list_of(
+            base,
+            "/apis/kueue.x-k8s.io/v1beta1/namespaces/kluge/workloads",
+            "WorkloadList",
+        )?,
+        pods: items_of(&pods, "PodList"),
+    };
+    rebuild_runs(state, &live);
     let list: serde_json::Value = serde_json::from_str(&runs).map_err(|err| err.to_string())?;
     for item in list
         .get("items")
@@ -158,6 +173,10 @@ pub fn poll_once(base: &str, state: &mut State) -> Result<(), String> {
             continue;
         };
         let name = spec.name.clone().unwrap_or_else(|| "kluge".to_string());
+        if live.owner_of(&name).is_some() {
+            // The Job or JobSet is already there. Do not post a second one.
+            continue;
+        }
         let run = Run {
             spec,
             view: state.context.view.clone(),
@@ -178,7 +197,180 @@ pub fn poll_once(base: &str, state: &mut State) -> Result<(), String> {
             }
         }
     }
+    read_states(state, &live);
     Ok(())
+}
+
+/// What one poll read from the `kluge` namespace.
+struct Live {
+    jobs: Vec<serde_json::Value>,
+    jobsets: Vec<serde_json::Value>,
+    workloads: Vec<serde_json::Value>,
+    pods: Vec<serde_json::Value>,
+}
+
+impl Live {
+    /// The JobSet, or the Job with no owner, that is this run.
+    fn owner_of(&self, name: &str) -> Option<(&serde_json::Value, bool)> {
+        let named = |item: &&serde_json::Value| {
+            item.pointer("/metadata/name").and_then(|value| value.as_str()) == Some(name)
+        };
+        if let Some(jobset) = self.jobsets.iter().find(named) {
+            return Some((jobset, true));
+        }
+        self.jobs
+            .iter()
+            .filter(|job| job.pointer("/metadata/ownerReferences").is_none())
+            .find(named)
+            .map(|job| (job, false))
+    }
+
+    fn pods_of(&self, name: &str) -> Vec<&serde_json::Value> {
+        self.pods
+            .iter()
+            .filter(|pod| {
+                pod.pointer("/metadata/namespace").and_then(|value| value.as_str())
+                    == Some("kluge")
+            })
+            .filter(|pod| {
+                ["batch.kubernetes.io/job-name", "jobset.sigs.k8s.io/jobset-name"]
+                    .iter()
+                    .any(|label| {
+                        pod.pointer("/metadata/labels")
+                            .and_then(|labels| labels.get(label))
+                            .and_then(|value| value.as_str())
+                            == Some(name)
+                    })
+            })
+            .collect()
+    }
+
+    fn workload_of(&self, name: &str) -> Option<&serde_json::Value> {
+        self.workloads.iter().find(|workload| {
+            workload
+                .pointer("/metadata/ownerReferences/0/name")
+                .and_then(|value| value.as_str())
+                == Some(name)
+        })
+    }
+
+    /// The spec's rule: the Job's or JobSet's condition, then a running pod.
+    fn state_of(&self, name: &str) -> Option<&'static str> {
+        let (owner, jobset) = self.owner_of(name)?;
+        let done = if jobset { "Completed" } else { "Complete" };
+        let holds = |kind: &str| {
+            owner
+                .pointer("/status/conditions")
+                .and_then(|value| value.as_array())
+                .into_iter()
+                .flatten()
+                .any(|condition| {
+                    condition.get("type").and_then(|value| value.as_str()) == Some(kind)
+                        && condition.get("status").and_then(|value| value.as_str()) == Some("True")
+                })
+        };
+        if holds("Failed") {
+            return Some("failed");
+        }
+        if holds(done) {
+            return Some("succeeded");
+        }
+        let running = self.pods_of(name).iter().any(|pod| {
+            pod.pointer("/status/phase").and_then(|value| value.as_str()) == Some("Running")
+        });
+        Some(if running { "running" } else { "pending" })
+    }
+}
+
+fn items_of(body: &str, kind: &str) -> Vec<serde_json::Value> {
+    let Ok(list) = serde_json::from_str::<serde_json::Value>(body) else {
+        return Vec::new();
+    };
+    if list.get("kind").and_then(|value| value.as_str()) != Some(kind) {
+        return Vec::new();
+    }
+    list.get("items")
+        .and_then(|value| value.as_array())
+        .cloned()
+        .unwrap_or_default()
+}
+
+fn list_of(base: &str, path: &str, kind: &str) -> Result<Vec<serde_json::Value>, String> {
+    Ok(items_of(&http_get(base, path)?, kind))
+}
+
+fn gpus_in(pod_spec: Option<&serde_json::Value>) -> u64 {
+    pod_spec
+        .and_then(|spec| spec.get("containers"))
+        .and_then(|value| value.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|container| container.pointer("/resources/requests/nvidia.com~1gpu"))
+        .filter_map(|value| value.as_str().and_then(|text| text.parse::<u64>().ok()))
+        .sum()
+}
+
+/// After a restart the runs are the Jobs and JobSets that already exist.
+fn rebuild_runs(state: &mut State, live: &Live) {
+    let jobsets = live.jobsets.iter().map(|item| (item, true));
+    let jobs = live
+        .jobs
+        .iter()
+        .filter(|job| job.pointer("/metadata/ownerReferences").is_none())
+        .map(|item| (item, false));
+    for (item, jobset) in jobsets.chain(jobs) {
+        let Some(name) = item.pointer("/metadata/name").and_then(|value| value.as_str()) else {
+            continue;
+        };
+        if state.runs.iter().any(|run| run.name == name) {
+            continue;
+        }
+        let gpus = if jobset {
+            item.pointer("/spec/replicatedJobs")
+                .and_then(|value| value.as_array())
+                .into_iter()
+                .flatten()
+                .map(|group| {
+                    group.get("replicas").and_then(|value| value.as_u64()).unwrap_or(1)
+                        * gpus_in(group.pointer("/template/spec/template/spec"))
+                })
+                .sum()
+        } else {
+            gpus_in(item.pointer("/spec/template/spec"))
+        };
+        state.runs.push(StoredRun {
+            name: name.to_string(),
+            yaml: String::new(),
+            log: String::new(),
+            deleted: false,
+            state: "pending".to_string(),
+            gpus,
+            started: std::time::SystemTime::now(),
+            explain: String::new(),
+        });
+    }
+}
+
+fn read_states(state: &mut State, live: &Live) {
+    for run in state.runs.iter_mut() {
+        if run.deleted {
+            run.state = "cancelled".to_string();
+            continue;
+        }
+        let Some(now) = live.state_of(&run.name) else {
+            continue;
+        };
+        run.state = now.to_string();
+        run.explain.clear();
+        if now == "pending" {
+            let workload = live
+                .workload_of(&run.name)
+                .map(|value| value.to_string())
+                .unwrap_or_else(|| "{}".to_string());
+            let pods = serde_json::json!({ "items": live.pods_of(&run.name) }).to_string();
+            run.explain = kluge_check::pending_reason(&workload, &pods).unwrap_or_default();
+        }
+    }
 }
 
 pub fn apply_pool(state: &mut State, node_list: &str, pod_list: &str) -> Result<(), String> {
