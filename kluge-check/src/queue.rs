@@ -262,7 +262,17 @@ pub fn load_report(snapshot: &LoadSnapshot) -> LoadReport {
             })
             .map(|earlier| earlier.on as f64 * earlier.across as f64 * earlier.for_hours)
             .sum::<f64>();
-        let start = ahead / band as f64;
+        // What the running jobs have left is ahead of every waiting job.
+        let left = snapshot
+            .jobs
+            .iter()
+            .filter(|other| other.running)
+            .map(|other| {
+                other.on as f64 * other.across as f64 * (other.for_hours - other.elapsed_hours).max(0.0)
+            })
+            .sum::<f64>();
+        // An empty sum of floats is -0.0. Adding 0.0 makes it 0.0.
+        let start = (ahead + left) / band as f64 + 0.0;
         waits.push(WaitLine {
             name: job.name.clone(),
             start_hours: start,

@@ -89,6 +89,43 @@ fn load_prints_the_snapshot_and_is_an_exact_word() {
     let _ = std::fs::remove_file(path);
 }
 
+fn full_pool() -> LoadSnapshot {
+    let job = |name: &str, running: bool, for_hours: f64, elapsed_hours: f64| LoadJob {
+        name: name.to_string(),
+        owner: "ada".to_string(),
+        on: 4,
+        across: 2,
+        for_hours,
+        elapsed_hours,
+        running,
+        waited_minutes: 0,
+    };
+    LoadSnapshot {
+        pool_gpus: 8,
+        caller: "ada".to_string(),
+        age_cap_minutes: 60,
+        jobs: vec![job("train", true, 0.5, 0.0), job("big", false, 2.0, 0.0)],
+    }
+}
+
+/// E22-T4: `train` holds the whole pool for half an hour more.
+#[test]
+fn a_waiting_job_starts_no_sooner_than_the_running_work_ends() {
+    let report = load_report(&full_pool());
+    let big = report.waits.iter().find(|item| item.name == "big").unwrap();
+    assert!(big.start_hours >= 0.5, "{}", big.start_hours);
+    assert!((big.completion_hours - big.start_hours - 2.0).abs() < 0.001);
+}
+
+#[test]
+fn no_line_prints_a_negative_zero() {
+    let mut snapshot = full_pool();
+    snapshot.jobs[0].elapsed_hours = 0.5;
+    let text = kluge_check::format_load(&load_report(&snapshot));
+    assert!(!text.contains("-0.000"), "{text}");
+    assert!(text.contains("big 0.000 2.000"), "{text}");
+}
+
 fn args(parts: &[&str]) -> Vec<String> {
     parts.iter().map(|part| (*part).to_string()).collect()
 }

@@ -51,7 +51,7 @@ It prints three blocks:
 - **Mine.** This caller's running GPUs, and their waiting GPU-hours.
 - **Waits.** For each of the caller's waiting jobs: estimated start, and estimated completion.
 
-Start is the GPU-time ahead of that job in the bands it cannot jump, divided by the GPUs those bands can use. Completion is start plus `for`. A running job's completion is the remaining wall, `for` minus elapsed. These are queue estimates. They are not a prediction of how many epochs the training has left.
+Start is the GPU-time ahead of that job in the bands it cannot jump, divided by the GPUs those bands can use. The GPU-time ahead is the waiting work before it in its band, and what every running job has left: its GPUs times `for` minus elapsed. A job on a full pool does not start before something ends. Completion is start plus `for`. A running job's completion is the remaining wall, `for` minus elapsed. These are queue estimates. They are not a prediction of how many epochs the training has left.
 
 `kluge load --json` prints the same numbers as one JSON object, for the load window and for agents: `pool`, the machines as `GET /pool` gives them, `cluster` with `busy`, `free`, and `held`, `mine` with `running` and `waitingGpuHours`, `waits` with `name`, `startHours`, and `completionHours`, and `runs`, the rows of `GET /runs`.
 
