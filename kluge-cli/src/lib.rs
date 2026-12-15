@@ -265,22 +265,98 @@ pub struct Stream<'a> {
 }
 
 pub fn main_stream(args: &[String], api: Option<&str>, stream: &mut Stream) -> i32 {
-    let verb = args.get(1).map(String::as_str).unwrap_or("");
-    let (code, text, submitted) = match api {
-        Some(base) if matches!(match_verb(verb), Match::One("run")) => {
-            let (code, text, name) = submit_api(args, base);
-            (code, text, name.map(|name| (base, name)))
+    let flags = read_flags(args);
+    let verb = flags.positional.get(1).map(String::as_str).unwrap_or("");
+    let (code, text, submitted) = if matches!(match_verb(verb), Match::One("run")) {
+        match api {
+            Some(base) => {
+                let (code, text, name) = run_with(args, Some(&HttpClient { base }));
+                (code, text, name.filter(|_| !flags.json).map(|name| (base, name)))
+            }
+            None => {
+                let (code, text, _) = run_with(args, None);
+                (code, text, None)
+            }
         }
-        _ => {
-            let (code, text) = main_buffered(args, api);
-            (code, text, None)
-        }
+    } else {
+        let (code, text) = main_buffered(args, api);
+        (code, text, None)
     };
     let _ = stream.out.write_all(text.as_bytes());
     if let Some((base, name)) = submitted {
         stream_run(base, &name, stream);
     }
     code
+}
+
+/// The address of the API: `KLUGE_API`, or else the line in `~/.kluge/api`.
+pub fn api_address(env: Option<String>, home: Option<&std::path::Path>) -> Option<String> {
+    if let Some(address) = env.filter(|value| !value.trim().is_empty()) {
+        return Some(address);
+    }
+    let text = std::fs::read_to_string(home?.join(".kluge/api")).ok()?;
+    let line = text.lines().next()?.trim();
+    if line.is_empty() {
+        None
+    } else {
+        Some(line.to_string())
+    }
+}
+
+struct Flags {
+    dry_run: bool,
+    json: bool,
+    strict: bool,
+    fix: bool,
+    positional: Vec<String>,
+}
+
+fn read_flags(args: &[String]) -> Flags {
+    let mut flags = Flags {
+        dry_run: false,
+        json: false,
+        strict: false,
+        fix: false,
+        positional: Vec::new(),
+    };
+    for (index, arg) in args.iter().enumerate() {
+        match arg.as_str() {
+            _ if index == 0 => flags.positional.push(arg.clone()),
+            "--dry-run" => flags.dry_run = true,
+            "--json" => flags.json = true,
+            "--strict" => flags.strict = true,
+            "--fix" => flags.fix = true,
+            "--yes" => {}
+            _ => flags.positional.push(arg.clone()),
+        }
+    }
+    flags
+}
+
+/// The API over HTTP.
+struct HttpClient<'a> {
+    base: &'a str,
+}
+
+impl CheckClient for HttpClient<'_> {
+    fn check(&self, spec: &Spec) -> Result<Vec<kluge_check::Diagnostic>, String> {
+        let body = serde_json::to_string(spec).map_err(|err| err.to_string())?;
+        match api_call(self.base, "POST", "/check", &body)? {
+            (200, response) => serde_json::from_str(&response).map_err(|err| err.to_string()),
+            (status, response) => Err(format!("{status} {response}")),
+        }
+    }
+
+    fn submit(&self, spec: &Spec) -> Result<String, String> {
+        let body = serde_json::to_string(spec).map_err(|err| err.to_string())?;
+        match api_call(self.base, "POST", "/runs", &body)? {
+            (200, response) => serde_json::from_str::<serde_json::Value>(&response)
+                .ok()
+                .and_then(|value| value.get("name").and_then(|item| item.as_str()).map(str::to_string))
+                .ok_or(response),
+            (_, response) => Err(response),
+        }
+    }
 }
 
 /// The poll the spec describes: the state, then the whole log, and print
@@ -714,25 +790,32 @@ pub fn execute(args: &[String], client: &dyn CheckClient) -> (i32, String) {
     if let Some((code, out)) = dispatch_read(args, client) {
         return (code, out);
     }
-    let mut dry_run = false;
-    let mut json = false;
-    let mut strict = false;
-    let mut fix = false;
-    let mut positional = Vec::new();
-    for (index, arg) in args.iter().enumerate() {
-        if index == 0 {
-            positional.push(arg.clone());
-            continue;
+    let (code, out, _) = run_with(args, Some(client));
+    (code, out)
+}
+
+/// `run`, with its flags. With no client there is no cluster: the sentence is
+/// checked here and nothing is submitted. Answers the exit code, the text,
+/// and the name of a submitted run.
+fn run_with(args: &[String], client: Option<&dyn CheckClient>) -> (i32, String, Option<String>) {
+    let Flags {
+        dry_run,
+        json,
+        strict,
+        fix,
+        positional,
+    } = read_flags(args);
+    let report = |spec: Option<&Spec>, diagnostics: &[kluge_check::Diagnostic], name: Option<&str>| {
+        if !json {
+            return diagnostics.iter().map(kluge_check::render).collect::<String>();
         }
-        match arg.as_str() {
-            "--dry-run" => dry_run = true,
-            "--json" => json = true,
-            "--strict" => strict = true,
-            "--fix" => fix = true,
-            "--yes" => {}
-            _ => positional.push(arg.clone()),
+        let mut value = serde_json::json!({ "spec": spec, "diagnostics": diagnostics });
+        if let Some(name) = name {
+            value["name"] = serde_json::json!(name);
         }
-    }
+        format!("{value}\n")
+    };
+    let is_error = |item: &kluge_check::Diagnostic| item.severity == kluge_check::Severity::Error;
     if fix {
         if let Some(path) = positional
             .iter()
@@ -744,59 +827,52 @@ pub fn execute(args: &[String], client: &dyn CheckClient) -> (i32, String) {
                 count: 8,
             }];
             let outcome = kluge_check::apply_auto(std::path::Path::new(path), &pool);
-            let code = if outcome
-                .diagnostics
-                .iter()
-                .any(|item| item.severity == kluge_check::Severity::Error)
-            {
-                1
-            } else {
-                0
-            };
-            return (code, render_list(&outcome.diagnostics, json));
+            let code = i32::from(outcome.diagnostics.iter().any(is_error));
+            return (code, report(None, &outcome.diagnostics, None), None);
         }
     }
     let local = local_diagnostics(&positional);
-    if local
-        .iter()
-        .any(|item| item.severity == kluge_check::Severity::Error)
-    {
-        return (1, render_list(&local, json));
+    if local.iter().any(is_error) {
+        return (1, report(None, &local, None), None);
     }
-    let spec = match parse_invocation(&positional) {
+    let mut spec = match parse_invocation(&positional) {
         Ok(spec) => spec,
-        Err(err) => return (1, err),
+        Err(err) => return (1, err, None),
     };
-    let remote = match client.check(&spec) {
-        Ok(diagnostics) => diagnostics,
-        Err(err) => return (1, err),
+    let owned: Vec<(String, String)> = std::env::vars().collect();
+    let pairs: Vec<(&str, &str)> = owned.iter().map(|(key, value)| (key.as_str(), value.as_str())).collect();
+    kluge_check::fill_export(&mut spec, &pairs);
+    let found = match client {
+        Some(client) => match client.check(&spec) {
+            Ok(diagnostics) => diagnostics,
+            Err(err) => return (1, err, None),
+        },
+        None => local,
     };
-    let failed = remote
-        .iter()
-        .any(|item| item.severity == kluge_check::Severity::Error)
+    let failed = found.iter().any(is_error)
         || (strict
-            && remote
+            && found
                 .iter()
                 .any(|item| item.severity == kluge_check::Severity::Warning));
     if failed {
-        return (1, render_list(&remote, json));
+        return (1, report(Some(&spec), &found, None), None);
     }
-    let mut out = render_list(&remote, json);
+    let name = match client {
+        Some(client) if !dry_run => match client.submit(&spec) {
+            Ok(name) => Some(name),
+            Err(err) => return (1, err, None),
+        },
+        _ => None,
+    };
+    let mut out = report(Some(&spec), &found, name.as_deref());
     if !json {
         out.push_str(&kluge_check::render_sentence(&spec));
-    }
-    if !dry_run {
-        match client.submit(&spec) {
-            Ok(name) => {
-                if !json {
-                    out.push_str(&name);
-                    out.push('\n');
-                }
-            }
-            Err(err) => return (1, err),
+        if let Some(name) = &name {
+            out.push_str(name);
+            out.push('\n');
         }
     }
-    (0, out)
+    (0, out, name)
 }
 
 fn dispatch_read(args: &[String], client: &dyn CheckClient) -> Option<(i32, String)> {
@@ -985,14 +1061,6 @@ fn explain_run(name: Option<&str>, client: &dyn CheckClient) -> (i32, String) {
             (code, kluge_check::render(&diagnostic))
         }
         Err(err) => (1, err),
-    }
-}
-
-fn render_list(diagnostics: &[kluge_check::Diagnostic], json: bool) -> String {
-    if json {
-        serde_json::to_string(diagnostics).unwrap_or_default()
-    } else {
-        diagnostics.iter().map(kluge_check::render).collect()
     }
 }
 

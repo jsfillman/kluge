@@ -47,3 +47,15 @@ fn bad_body_is_400() {
     let (status, _) = handle_check("POST", "not-json", &context());
     assert_eq!(status, 400);
 }
+
+#[test]
+fn check_takes_a_spec_object_too() {
+    let spec = resolve(&[], &[], &lex("run train.py\non 8 h100\nfor 1h").unwrap()).unwrap();
+    let body = serde_json::to_string(&spec).unwrap();
+    let (status, response) = handle_check("POST", &body, &context());
+    assert_eq!(status, 200, "{response}");
+    let (text_status, text_response) =
+        handle_check("POST", r#"{"text":"run train.py\non 8 h100\nfor 1h"}"#, &context());
+    assert_eq!(text_status, 200);
+    assert_eq!(response, text_response);
+}

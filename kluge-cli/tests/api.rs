@@ -58,7 +58,19 @@ const SUBMIT: &[&str] = &[
 fn api_submits_lists_logs_and_cancels() {
     let handle = open(context()).unwrap();
     let base = format!("http://{}", handle.addr);
-    let (code, text) = main_with(&args(SUBMIT), Some(&base));
+    // No cluster ever starts this run, and a waiting run keeps the stream
+    // open, so the stream is stopped after its first read.
+    let mut out = Vec::new();
+    let code = kluge_cli::main_stream(
+        &args(SUBMIT),
+        Some(&base),
+        &mut kluge_cli::Stream {
+            out: &mut out,
+            stop: &|| true,
+            pause: std::time::Duration::ZERO,
+        },
+    );
+    let text = String::from_utf8(out).unwrap();
     assert_eq!(code, 0, "{text}");
     assert!(text.contains("run train.py"), "{text}");
     assert!(text.contains("sample"), "{text}");

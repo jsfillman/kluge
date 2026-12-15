@@ -1,7 +1,8 @@
 fn main() {
     install_sigint();
     let args: Vec<String> = std::env::args().collect();
-    let api = std::env::var("KLUGE_API").ok();
+    let home = std::env::var("HOME").ok().map(std::path::PathBuf::from);
+    let api = kluge_cli::api_address(std::env::var("KLUGE_API").ok(), home.as_deref());
     let mut out = Terminal { ended: true };
     let code = kluge_cli::main_stream(
         &args,

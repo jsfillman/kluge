@@ -169,7 +169,7 @@ The menu is the screen from the view model: status rows, the selected run's expl
 
 `kluge debug train.py` is `run` rewritten to `on 1 <type> across 1`, keeping the image and the command. It prints the rewrite.
 
-`--dry-run` resolves and checks, then does not submit. `--json` prints the spec and any diagnostics as data. Human output stays the sentence.
+`--dry-run` resolves and checks, then does not submit. `--json` prints the spec and any diagnostics as data: one JSON object with `spec` and `diagnostics`, and `name` when the run was submitted. `spec` is `null` when the sentence does not resolve. With `--json`, `kluge run` returns after the submit and does not stream. Human output stays the sentence.
 
 ## Matching rules
 

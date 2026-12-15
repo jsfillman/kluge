@@ -25,7 +25,9 @@ fn serve_run(last: &'static str) -> (String, Arc<AtomicUsize>, Arc<AtomicUsize>)
             let n = stream.read(&mut buf).unwrap_or(0);
             let req = String::from_utf8_lossy(&buf[..n]);
             let line = req.lines().next().unwrap_or("");
-            let (status, body) = if line.starts_with("POST /runs ") {
+            let (status, body) = if line.starts_with("POST /check ") {
+                (200, "[]".to_string())
+            } else if line.starts_with("POST /runs ") {
                 (200, r#"{"name":"sample"}"#.to_string())
             } else if line.starts_with("GET /runs/sample/logs ") {
                 let hit = logs_hit.fetch_add(1, Ordering::SeqCst);

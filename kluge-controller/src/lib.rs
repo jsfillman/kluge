@@ -23,17 +23,20 @@ pub fn handle_check(method: &str, body: &str, run: &Run) -> (u16, String) {
         Ok(value) => value,
         Err(_) => return (400, "not a spec".to_string()),
     };
-    let Some(text) = value.get("text").and_then(|item| item.as_str()) else {
-        return (400, "not a spec".to_string());
-    };
-    let spec = match resolve_text(text) {
-        Ok(spec) => spec,
-        Err(diagnostics) => {
-            return (
-                200,
-                serde_json::to_string(&diagnostics).unwrap_or_else(|_| "[]".to_string()),
-            )
-        }
+    let spec = match value.get("text").and_then(|item| item.as_str()) {
+        Some(text) => match resolve_text(text) {
+            Ok(spec) => spec,
+            Err(diagnostics) => {
+                return (
+                    200,
+                    serde_json::to_string(&diagnostics).unwrap_or_else(|_| "[]".to_string()),
+                )
+            }
+        },
+        None => match serde_json::from_value(value) {
+            Ok(spec) => spec,
+            Err(_) => return (400, "not a spec".to_string()),
+        },
     };
     let mut checked = Run {
         spec,

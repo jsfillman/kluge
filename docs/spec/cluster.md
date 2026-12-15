@@ -126,7 +126,7 @@ The controller binary serves this API. Researchers do not get a kubeconfig.
 
 | Method | Path | Body | Result |
 | --- | --- | --- | --- |
-| `POST` | `/check` | `{"text":"<phrases>"}` | diagnostic JSON, or `[]` |
+| `POST` | `/check` | `{"text":"<phrases>"}`, or a spec JSON object as `/runs` takes | diagnostic JSON, or `[]` |
 | `POST` | `/runs` | a spec JSON object | `{"name":"<name>"}` when admit accepts it |
 | `GET` | `/runs` | | a JSON array of rows: `name`, `state`, `gpus`, `age`, `explain` |
 | `GET` | `/runs/<name>/logs` | | the log text |
@@ -138,7 +138,7 @@ The controller binary serves this API. Researchers do not get a kubeconfig.
 
 A `Run` object's `spec.text` is the sentence. The CRD has no other spec fields, so a hand-written resource cannot add a volume, a capability, or a privileged flag.
 
-`kluge` uses this API when it has an address. The address is `KLUGE_API`, or else the single line in `~/.kluge/api`. The file exists so a program that does not inherit a shell environment, such as the Mac app, finds the same cluster. With no address, `kluge run` prints the sentence and does not submit. The other verbs say they need a cluster. `--dry-run`, `--json`, `--strict`, and `--fix` are read wherever they appear on the line, with or without an address.
+`kluge` uses this API when it has an address. The address is `KLUGE_API`, or else the single line in `~/.kluge/api`. The file exists so a program that does not inherit a shell environment, such as the Mac app, finds the same cluster. With no address, `kluge run` prints the sentence and does not submit. The other verbs say they need a cluster. `--dry-run`, `--json`, `--strict`, and `--fix` are read wherever they appear on the line, with or without an address. With an address, `kluge run` posts the resolved spec to `/check` before it posts it to `/runs`. It sends the spec and not the sentence, because the sentence does not carry a script block.
 
 The API has no caller authentication yet. Reach it through `kubectl port-forward` or a private network. Caller identity is E25-T3.
 
