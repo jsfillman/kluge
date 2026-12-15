@@ -202,6 +202,10 @@ pub trait CheckClient {
     fn submit(&self, spec: &Spec) -> Result<String, String> {
         Ok(spec.name.clone().unwrap_or_else(|| "run".to_string()))
     }
+    /// The machines the cluster reports. Empty when it is not known.
+    fn pool(&self) -> Vec<kluge_check::PoolMachine> {
+        Vec::new()
+    }
     fn list(&self) -> Result<Vec<String>, String> {
         Ok(Vec::new())
     }
@@ -345,6 +349,24 @@ impl CheckClient for HttpClient<'_> {
             (200, response) => serde_json::from_str(&response).map_err(|err| err.to_string()),
             (status, response) => Err(format!("{status} {response}")),
         }
+    }
+
+    fn pool(&self) -> Vec<kluge_check::PoolMachine> {
+        let Ok((200, body)) = api_call(self.base, "GET", "/pool", "") else {
+            return Vec::new();
+        };
+        let number = |row: &serde_json::Value, key: &str| {
+            row.get(key).and_then(|item| item.as_u64()).unwrap_or(0) as u32
+        };
+        serde_json::from_str::<Vec<serde_json::Value>>(&body)
+            .unwrap_or_default()
+            .iter()
+            .map(|row| kluge_check::PoolMachine {
+                kind: row.get("kind").and_then(|item| item.as_str()).unwrap_or("").to_string(),
+                gpus: number(row, "gpus"),
+                count: number(row, "count"),
+            })
+            .collect()
     }
 
     fn submit(&self, spec: &Spec) -> Result<String, String> {
@@ -821,11 +843,7 @@ fn run_with(args: &[String], client: Option<&dyn CheckClient>) -> (i32, String, 
             .iter()
             .find(|arg| arg.ends_with(".kluge") || arg.ends_with(".sbatch"))
         {
-            let pool = vec![kluge_check::PoolMachine {
-                kind: "h100".to_string(),
-                gpus: 8,
-                count: 8,
-            }];
+            let pool = client.map(|client| client.pool()).unwrap_or_default();
             let outcome = kluge_check::apply_auto(std::path::Path::new(path), &pool);
             let code = i32::from(outcome.diagnostics.iter().any(is_error));
             return (code, report(None, &outcome.diagnostics, None), None);

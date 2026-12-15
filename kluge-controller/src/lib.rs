@@ -662,6 +662,7 @@ fn dispatch(
         ("POST", "/admit") => admit_review(body, &state.context),
         ("POST", "/runs") => post_run(body, &mut state),
         ("GET", "/runs") => (200, runs_json(&state.runs)),
+        ("GET", "/pool") => (200, pool_json(&state.context.nodes)),
         ("GET", path) if path.starts_with("/runs/") && path.ends_with("/explain") => {
             let name = &path["/runs/".len()..path.len() - "/explain".len()];
             match state.runs.iter().find(|run| run.name == name && !run.deleted) {
@@ -776,6 +777,22 @@ fn explain_of(decision: &Admission) -> String {
         .find(|item| item.severity == kluge_check::Severity::Note)
         .map(|item| item.message.clone())
         .unwrap_or_default()
+}
+
+/// The machines last read, grouped by kind and size, in the order first seen.
+fn pool_json(nodes: &[NodeFact]) -> String {
+    let mut pool: Vec<(String, u32, u32)> = Vec::new();
+    for node in nodes {
+        match pool.iter_mut().find(|(kind, gpus, _)| *kind == node.kind && *gpus == node.gpus) {
+            Some(machine) => machine.2 += 1,
+            None => pool.push((node.kind.clone(), node.gpus, 1)),
+        }
+    }
+    let rows: Vec<_> = pool
+        .iter()
+        .map(|(kind, gpus, count)| serde_json::json!({ "kind": kind, "gpus": gpus, "count": count }))
+        .collect();
+    serde_json::to_string(&rows).unwrap_or_else(|_| "[]".to_string())
 }
 
 fn runs_json(runs: &[StoredRun]) -> String {
