@@ -78,6 +78,7 @@ fn logs(name: &str) -> (u16, String) {
                 yaml: String::new(),
                 log: String::new(),
                 deleted: false,
+                exit: None,
                 state: "running".to_string(),
                 gpus: 1,
                 started: std::time::SystemTime::now(),

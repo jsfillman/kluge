@@ -1425,6 +1425,10 @@ fn lex_layer(text: &str, diagnostics: &mut Vec<Diagnostic>) -> Option<Vec<Phrase
             ));
             None
         }
+        Err(LexError::OpenQuote { line }) => {
+            diagnostics.push(plain(Code::ParseRun, "a quote is not closed", line, "run"));
+            None
+        }
         Err(LexError::Unclosed { line }) => {
             diagnostics.push(plain(
                 Code::ParseRun,
@@ -1805,7 +1809,7 @@ fn parse_slurm_time(value: &str) -> Result<std::time::Duration, ()> {
 pub fn render_sentence(spec: &Spec) -> String {
     let mut lines = Vec::new();
     if !spec.run.is_empty() {
-        lines.push(format!("run {}", spec.run.join(" ")));
+        lines.push(format!("run {}", join_words(&spec.run)));
     }
     if let Some(on) = &spec.on {
         if on.count == 1 {
@@ -2129,11 +2133,7 @@ fn set_phrase(spec: &mut Spec, phrase: &Phrase) -> Result<(), ResolveError> {
                 spec.run.clear();
             } else {
                 spec.script = None;
-                spec.run = phrase
-                    .value
-                    .split_whitespace()
-                    .map(str::to_string)
-                    .collect();
+                spec.run = split_words(&phrase.value).ok_or_else(bad)?;
             }
         }
         "on" => spec.on = Some(parse_on(&phrase.value).map_err(|_| bad())?),
@@ -2180,6 +2180,74 @@ pub enum LexError {
     Unclosed {
         line: usize,
     },
+    OpenQuote {
+        line: usize,
+    },
+}
+
+/// A line up to its comment. On a `run` line a `#` between quotes is text.
+fn without_comment(line: &str) -> &str {
+    let token = line.split_whitespace().next().unwrap_or("");
+    let plain = line.split('#').next().unwrap_or("");
+    if !matches!(match_phrase(token), Match::One("run")) {
+        return plain;
+    }
+    let mut quote = None;
+    let mut chars = line.char_indices();
+    while let Some((at, c)) = chars.next() {
+        match (quote, c) {
+            (None, '#') => return &line[..at],
+            (None, '\'' | '"') => quote = Some(c),
+            (None | Some('"'), '\\') => {
+                chars.next();
+            }
+            (Some(open), _) if c == open => quote = None,
+            _ => {}
+        }
+    }
+    line
+}
+
+/// The words of a one-line `run`, with quotes read as a shell reads them and
+/// nothing expanded. None when a quote is not closed.
+pub fn split_words(line: &str) -> Option<Vec<String>> {
+    let mut words = Vec::new();
+    let mut word: Option<String> = None;
+    let mut quote = None;
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (None, c) if c.is_whitespace() => words.extend(word.take()),
+            (None, '\'' | '"') => {
+                quote = Some(c);
+                word.get_or_insert_with(String::new);
+            }
+            (Some(open), c) if c == open => quote = None,
+            (None, '\\') => word.get_or_insert_with(String::new).push(chars.next().unwrap_or('\\')),
+            (Some('"'), '\\') => {
+                let escaped = chars.next_if(|next| matches!(next, '"' | '\\'));
+                word.get_or_insert_with(String::new).push(escaped.unwrap_or('\\'));
+            }
+            (_, c) => word.get_or_insert_with(String::new).push(c),
+        }
+    }
+    words.extend(word);
+    quote.is_none().then_some(words)
+}
+
+/// The line that `split_words` reads as these words.
+pub fn join_words(words: &[String]) -> String {
+    let quoted = |word: &String| {
+        let special = |c: char| c.is_whitespace() || matches!(c, '\'' | '"' | '\\' | '#');
+        if !word.is_empty() && !word.contains(special) {
+            word.clone()
+        } else if word.contains(['"', '\\']) && !word.contains('\'') {
+            format!("'{word}'")
+        } else {
+            format!("\"{}\"", word.replace('\\', "\\\\").replace('"', "\\\""))
+        }
+    };
+    words.iter().map(quoted).collect::<Vec<_>>().join(" ")
 }
 
 pub fn lex(text: &str) -> Result<Vec<Phrase>, LexError> {
@@ -2189,7 +2257,7 @@ pub fn lex(text: &str) -> Result<Vec<Phrase>, LexError> {
     let mut index = 0;
     while index < lines.len() {
         let line = index + 1;
-        let code = lines[index].split('#').next().unwrap_or("").trim();
+        let code = without_comment(lines[index]).trim();
         if code.is_empty() {
             index += 1;
             continue;
@@ -2230,6 +2298,9 @@ pub fn lex(text: &str) -> Result<Vec<Phrase>, LexError> {
                 script: true,
             });
             continue;
+        }
+        if name == "run" && split_words(value).is_none() {
+            return Err(LexError::OpenQuote { line });
         }
         remember(&mut seen, name, line)?;
         phrases.push(Phrase {

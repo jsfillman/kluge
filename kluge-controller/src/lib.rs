@@ -111,6 +111,8 @@ pub struct StoredRun {
     pub log: String,
     pub deleted: bool,
     pub state: String,
+    /// The command's exit code, for a failed run whose pods gave one.
+    pub exit: Option<i64>,
     pub gpus: u64,
     pub started: std::time::SystemTime,
     pub explain: String,
@@ -197,16 +199,16 @@ pub fn poll_once(base: &str, state: &mut State) -> Result<(), String> {
         }
     }
     let nodes = http_get(base, "/api/v1/nodes")?;
+    // A pod ends before its Job says so. Reading the pods after the Jobs
+    // means that a failed Job's exit code is there to be read.
+    let jobs = list_of(base, "/apis/batch/v1/namespaces/kluge/jobs", "JobList")?;
+    let jobsets = list_of(base, "/apis/jobset.x-k8s.io/v1alpha2/namespaces/kluge/jobsets", "JobSetList")?;
     let pods = http_get(base, "/api/v1/pods")?;
     let runs = http_get(base, "/apis/kluge.dev/v1/namespaces/kluge/runs")?;
     apply_pool(state, &nodes, &pods)?;
     let live = Live {
-        jobs: list_of(base, "/apis/batch/v1/namespaces/kluge/jobs", "JobList")?,
-        jobsets: list_of(
-            base,
-            "/apis/jobset.x-k8s.io/v1alpha2/namespaces/kluge/jobsets",
-            "JobSetList",
-        )?,
+        jobs,
+        jobsets,
         workloads: list_of(
             base,
             "/apis/kueue.x-k8s.io/v1beta1/namespaces/kluge/workloads",
@@ -341,6 +343,22 @@ impl Live {
     }
 }
 
+impl Live {
+    /// The exit code of the command that failed first. The other machines of
+    /// a run are stopped because of it, and have codes that say only that.
+    fn exit_of(&self, name: &str) -> Option<i64> {
+        self.pods_of(name)
+            .iter()
+            .filter_map(|pod| {
+                let ended = pod.pointer("/status/containerStatuses/0/state/terminated")?;
+                let code = ended["exitCode"].as_i64().filter(|code| *code != 0)?;
+                Some((ended["finishedAt"].as_str().unwrap_or("").to_string(), code))
+            })
+            .min_by(|one, other| one.0.cmp(&other.0))
+            .map(|(_, code)| code)
+    }
+}
+
 /// Delete the run's JobSet or Job, then its ConfigMap. Gone already is fine.
 fn cancel_live(base: &str, name: &str) -> Result<(), String> {
     let jobset = format!("/apis/jobset.x-k8s.io/v1alpha2/namespaces/kluge/jobsets/{name}");
@@ -450,6 +468,7 @@ fn rebuild_runs(state: &mut State, live: &Live) {
             yaml: String::new(),
             log: String::new(),
             deleted: false,
+            exit: None,
             state: "pending".to_string(),
             gpus,
             started: std::time::SystemTime::now(),
@@ -494,6 +513,7 @@ fn read_records(state: &mut State, live: &Live, records: &[serde_json::Value]) {
             yaml: String::new(),
             log: String::new(),
             deleted,
+            exit: None,
             state: "pending".to_string(),
             gpus: count("gpus"),
             started: std::time::UNIX_EPOCH + std::time::Duration::from_secs(count("submitted")),
@@ -660,6 +680,10 @@ fn read_states(state: &mut State, live: &Live) {
         };
         run.state = now.to_string();
         run.explain.clear();
+        if now == "failed" {
+            // Kept once it is known. The pods may go.
+            run.exit = live.exit_of(&run.object()).or(run.exit);
+        }
         if now == "pending" {
             let workload = live
                 .workload_of(&run.object())
@@ -1017,6 +1041,7 @@ fn push_run(state: &mut State, spec: &Spec, number: u64, from: &str, owner: &str
         yaml,
         log: String::new(),
         deleted: false,
+        exit: None,
         state: "pending".to_string(),
         gpus: total_gpus(spec),
         started: std::time::SystemTime::now(),
@@ -1086,6 +1111,7 @@ fn runs_json(runs: &[StoredRun], caller: &Caller) -> String {
                 "owner": shown(&run.owner),
                 "mine": caller.owns(run),
                 "state": run.state,
+                "exit": run.exit.filter(|_| caller.reads(run)),
                 "gpus": run.gpus,
                 "age": age,
                 "explain": shown(&run.explain),

@@ -45,6 +45,7 @@ fn stored(name: &str) -> StoredRun {
         yaml: String::new(),
         log: String::new(),
         deleted: false,
+        exit: None,
         state: "pending".to_string(),
         gpus: 1,
         started: std::time::SystemTime::now(),

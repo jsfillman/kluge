@@ -45,7 +45,7 @@ fn serve(checks: &'static str) -> (String, Arc<Mutex<Vec<String>>>) {
             } else if line.starts_with("POST /runs ") {
                 (200, r#"{"name":"sample"}"#.to_string())
             } else if line.starts_with("GET /runs ") {
-                (200, "[]".to_string())
+                (200, r#"[{"name":"sample","state":"succeeded"}]"#.to_string())
             } else {
                 (200, String::new())
             };

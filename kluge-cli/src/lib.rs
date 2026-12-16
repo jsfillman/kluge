@@ -319,10 +319,10 @@ pub fn main_stream(args: &[String], api: Option<&str>, stream: &mut Stream) -> i
         (code, text, None)
     };
     let _ = stream.out.write_all(text.as_bytes());
-    if let Some((base, key)) = submitted {
-        stream_run(base, &key, stream);
+    match submitted {
+        Some((base, key)) => stream_run(base, &key, stream),
+        None => code,
     }
-    code
 }
 
 /// The address of the API: `KLUGE_API`, or else the line in `~/.kluge/api`.
@@ -479,19 +479,18 @@ impl CheckClient for HttpClient<'_> {
 }
 
 /// The poll the spec describes: the state, then the whole log, and print
-/// what is new. Ends with the run, or on a stop.
-fn stream_run(base: &str, key: &str, stream: &mut Stream) {
+/// what is new. Ends with the run, or on a stop. Answers the exit code.
+fn stream_run(base: &str, key: &str, stream: &mut Stream) -> i32 {
     let mut printed = 0;
+    let mut mid_line = false;
     loop {
-        let state = match api_text(base, "GET", "/runs", "") {
-            (0, body) => serde_json::from_str::<Vec<serde_json::Value>>(&body)
-                .ok()
-                .and_then(|rows| {
-                    rows.iter()
-                        .find(|row| row["name"] == key || row["number"].as_u64().is_some_and(|number| number.to_string() == key))
-                        .and_then(|row| row.get("state").and_then(|item| item.as_str()))
-                        .map(str::to_string)
-                }),
+        // None when the API does not answer.
+        let row = match api_text(base, "GET", "/runs", "") {
+            (0, body) => serde_json::from_str::<Vec<serde_json::Value>>(&body).ok().map(|rows| {
+                rows.into_iter()
+                    .find(|row| row["name"] == key || row["number"].as_u64().is_some_and(|number| number.to_string() == key))
+                    .unwrap_or_default()
+            }),
             _ => None,
         };
         let log = match api_text(base, "GET", &format!("/runs/{key}/logs"), "") {
@@ -501,12 +500,26 @@ fn stream_run(base: &str, key: &str, stream: &mut Stream) {
         let fresh = log.get(printed..).unwrap_or(&log);
         let _ = stream.out.write_all(fresh.as_bytes());
         let _ = stream.out.flush();
-        printed = log.len();
-        let live = matches!(state.as_deref(), Some("pending") | Some("running"));
-        if !live || (stream.stop)() {
-            return;
+        if !log.is_empty() {
+            printed = log.len();
+            mid_line = !log.ends_with('\n');
         }
-        std::thread::sleep(stream.pause);
+        let state = row.as_ref().map(|row| row["state"].as_str().unwrap_or(""));
+        match state {
+            Some("succeeded") => return 0,
+            Some("failed") => {
+                let code = row.and_then(|row| row["exit"].as_i64()).unwrap_or(1);
+                return i32::try_from(code).unwrap_or(1);
+            }
+            Some("pending" | "running") | None if (stream.stop)() => return 0,
+            Some("pending" | "running") => std::thread::sleep(stream.pause),
+            Some(_) => return 1,
+            None => {
+                let line = if mid_line { "\n" } else { "" };
+                let _ = writeln!(stream.out, "{line}run {key} may still be going: the API stopped answering");
+                return 1;
+            }
+        }
     }
 }
 
@@ -1360,6 +1373,11 @@ fn local_diagnostics(args: &[String]) -> Vec<kluge_check::Diagnostic> {
         let text = std::fs::read_to_string(head).unwrap_or_default();
         return kluge_check::check_local_layers(&base, &text, "");
     }
+    if has_bare_argument(rest) {
+        let mut found = kluge_check::refusal_of(kluge_check::Code::ParseUnknown, "unknown phrase", &rest[1]);
+        found.notes.push(format!("{QUOTE_IT}: {}", quote_the_command(rest)));
+        return vec![found];
+    }
     let mut text = format!("run {head}\n");
     let mut index = 1;
     while index < rest.len() {
@@ -1453,17 +1471,29 @@ fn parse_run(args: &[String]) -> Result<Spec, String> {
         let cli = phrase_lines(&args[1..])?;
         return resolve(&base, &file, &cli).map_err(|err| format!("{err:?}"));
     }
-    if let Some(next) = args.get(1) {
-        let abbreviation = next.starts_with('-')
-            && matches!(match_phrase(next), Match::One(name) if name != next.trim_start_matches('-'));
-        if abbreviation || !is_phrase(next) {
-            return Err(quote_the_command(args));
-        }
+    if has_bare_argument(args) {
+        return Err(format!(
+            "`{}` after `{}` is not a phrase. {QUOTE_IT}:\n  {}",
+            args[1],
+            args[0],
+            quote_the_command(args)
+        ));
     }
     let mut lines = vec![format!("run {head}")];
     lines.extend(phrase_lines(&args[1..])?.into_iter().map(|phrase| format!("{} {}", phrase.name, phrase.value)));
     let phrases = lex(&lines.join("\n")).map_err(|err| format!("{err:?}"))?;
     resolve(&base, &[], &phrases).map_err(|err| format!("{err:?}"))
+}
+
+const QUOTE_IT: &str = "A command with arguments is one quoted word";
+
+/// Whether the word after a typed command is one of its arguments.
+fn has_bare_argument(args: &[String]) -> bool {
+    args.get(1).is_some_and(|next| {
+        let abbreviation = next.starts_with('-')
+            && matches!(match_phrase(next), Match::One(name) if name != next.trim_start_matches('-'));
+        abbreviation || !is_phrase(next)
+    })
 }
 
 /// What to type instead, when the word after a typed command is one of its
@@ -1475,12 +1505,9 @@ fn quote_the_command(args: &[String]) -> String {
         .skip(1)
         .find(|(_, word)| !word.starts_with('-') && is_phrase(word))
         .map_or(args.len(), |(index, _)| index);
-    let command = args[..end].join(" ").replace('\'', r"'\''");
+    let command = kluge_check::join_words(&args[..end]).replace('\'', r"'\''");
     let rest: String = args[end..].iter().map(|word| format!(" {word}")).collect();
-    format!(
-        "`{}` after `{}` is not a phrase. A command with arguments is one quoted word:\n  kluge run '{command}'{rest}",
-        args[1], args[0]
-    )
+    format!("kluge run '{command}'{rest}")
 }
 
 fn phrase_lines(args: &[String]) -> Result<Vec<Phrase>, String> {

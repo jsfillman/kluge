@@ -97,6 +97,8 @@ run torchrun train.py --epochs 10
 
 `#` starts a comment. Blank lines are ignored. A one-line `run` is the argv of the container. Kluge does not wrap that line in a shell.
 
+**Quotes in a one-line `run`.** The line is split into words at spaces, and quotes keep a word together, as they do in a shell: `run sh -c "echo a; echo b"` is three words. Between single quotes everything is itself. Between double quotes a backslash escapes `"` and `\`. Outside quotes it escapes the next character. Nothing else is special: `$HOME` and `*` are passed as they are, because there is no shell. A `#` between quotes is not a comment. A quote that is not closed is `parse.run`. The printed sentence quotes the words that need it, so it reads back as the same run.
+
 A block-quoted `run` is a script. Triple quotes open it, and a line that is only `"""` closes it. Inside the block, `#` is script text and blank lines are kept. The file is not TOML and not YAML. The quotes are only the script delimiter.
 
 ```text
@@ -156,7 +158,9 @@ GPU types and run names use the same prefix rule.
 
 `kluge run` submits, prints the resolved sentence and the run as `train #42`, and streams logs. When another run with that name is still pending or running, the next line says so: `train #41 has not finished`. `kluge logs 42` is that run. `kluge logs train` is the latest run named `train`. See [cluster](cluster.md) "Numbers". Ctrl-C stops the stream. The job keeps running.
 
-The stream is a poll. Once a second the CLI reads the run's state and its whole log, and prints the part of the log it has not printed yet. It returns when the run is `succeeded`, `failed`, or `cancelled`, or is not in the list. A run that is waiting for capacity keeps the stream open. Ctrl-C ends the stream within a second and sends no cancel. `kluge logs NAME` is one read.
+The stream is a poll. Once a second the CLI reads the run's state and its whole log, and prints the part of the log it has not printed yet. It returns when the run is `succeeded`, `failed`, or `cancelled`, or is not in the list. A run that is waiting for capacity keeps the stream open. An API that does not answer ends it, and the last line says that the run may still be going. Ctrl-C ends the stream within a second and sends no cancel. `kluge logs NAME` is one read.
+
+**Exit code.** When the stream ends with the run, `kluge run` exits 0 if it succeeded. If it failed, the code is the run's own: the command's exit code, from the machine that failed first when there are several. It is 1 when there is no such code, as when the wall time ran out, when the run was cancelled, when it is gone from the list, and when the API stopped answering. Ctrl-C exits 0, because it only leaves the stream. With `--json`, 0 means submitted.
 
 `kluge status` with no name prints a table: number, name, state, GPUs, age. A run Kluge did not number shows `-`. `kluge status 42` prints one run. `kluge status NAME` prints every run with that name. `kluge watch` is the TUI over the same information: name, state, GPUs, age, and one line of why a run is waiting. `q` detaches the view.
 
