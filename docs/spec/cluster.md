@@ -105,11 +105,14 @@ wait "${child}"
 ```bash
 #!/usr/bin/env bash
 dir="${KLUGE_RUN_DIR:-${SLURM_SUBMIT_DIR}/.kluge/${SLURM_JOB_ID}}"
-mkdir -p "${dir}"
+mkdirs() { [ -z "$1" ] || [ -d "$1" ] || { mkdirs "${1%/*}" && mkdir "$1"; }; }
+mkdirs "${dir}"
 printf '%q ' "$@" > "${dir}/srun.tmp"
 mv "${dir}/srun.tmp" "${dir}/srun"
 "$@"
 ```
+
+It makes only the directories that are missing, and looks before it makes each one. `mkdir -p` asks to make every part of the path. On an NFS mount that has not looked the name up yet, a request to make a home that exists, inside `home` that only root may write, is refused with `Permission denied`, not `File exists`, and busybox's `mkdir -p` stops there.
 
 The file is written under another name and renamed, so a waiting pod never reads half a line.
 

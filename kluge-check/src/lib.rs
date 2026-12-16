@@ -981,7 +981,8 @@ wait "${child}"
 
 const SRUN: &str = r#"#!/usr/bin/env bash
 dir="${KLUGE_RUN_DIR:-${SLURM_SUBMIT_DIR}/.kluge/${SLURM_JOB_ID}}"
-mkdir -p "${dir}"
+mkdirs() { [ -z "$1" ] || [ -d "$1" ] || { mkdirs "${1%/*}" && mkdir "$1"; }; }
+mkdirs "${dir}"
 printf '%q ' "$@" > "${dir}/srun.tmp"
 mv "${dir}/srun.tmp" "${dir}/srun"
 "$@"
