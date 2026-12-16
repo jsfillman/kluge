@@ -391,9 +391,11 @@ fn node_fact(
         return None;
     }
     let extra = taints.iter().any(|taint| {
-        !(taint.get("key").and_then(|item| item.as_str()) == Some("kluge.dev/pool")
-            && taint.get("value").and_then(|item| item.as_str()) == Some("reserved")
-            && taint.get("effect").and_then(|item| item.as_str()) == Some("NoSchedule"))
+        let field = |name: &str| taint.get(name).and_then(|item| item.as_str());
+        let ours = field("key") == Some("kluge.dev/pool") && field("value") == Some("reserved");
+        // A cloud's mark on a GPU node. Every run tolerates it.
+        let gpu = field("key") == Some("nvidia.com/gpu");
+        !((ours || gpu) && field("effect") == Some("NoSchedule"))
     });
     let cordoned = node
         .pointer("/spec/unschedulable")
@@ -876,6 +878,9 @@ fn pod_template(spec: &Spec, called: &Called, indent: usize, site: &Site) -> Str
     body.push_str(&format!("{i}- key: kluge.dev/pool\n"));
     body.push_str(&format!("{i2}operator: Equal\n"));
     body.push_str(&format!("{i2}value: reserved\n"));
+    body.push_str(&format!("{i2}effect: NoSchedule\n"));
+    body.push_str(&format!("{i}- key: nvidia.com/gpu\n"));
+    body.push_str(&format!("{i2}operator: Exists\n"));
     body.push_str(&format!("{i2}effect: NoSchedule\n"));
     body.push_str(&format!("{i}volumes:\n"));
     body.push_str(&format!("{i}- name: team\n"));

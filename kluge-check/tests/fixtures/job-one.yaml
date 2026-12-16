@@ -77,6 +77,9 @@ spec:
         operator: Equal
         value: reserved
         effect: NoSchedule
+      - key: nvidia.com/gpu
+        operator: Exists
+        effect: NoSchedule
       volumes:
       - name: team
         persistentVolumeClaim:

@@ -6,6 +6,8 @@ require_cluster
 
 for node in ${WORKERS}; do
   k taint node "${node}" kluge.dev/pool=reserved:NoSchedule --overwrite >/dev/null
+  # What a cloud puts on a GPU node. See docs/spec/local.md.
+  k taint node "${node}" nvidia.com/gpu:NoSchedule --overwrite >/dev/null
   k label node "${node}" kluge.dev/gpu=sim --overwrite >/dev/null
   k patch node "${node}" --subresource=status --type=json \
     -p "[{\"op\":\"add\",\"path\":\"/status/capacity/nvidia.com~1gpu\",\"value\":\"${GPUS}\"}]" >/dev/null

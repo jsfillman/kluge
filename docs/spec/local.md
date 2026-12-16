@@ -28,7 +28,7 @@ The previous Docker Desktop, 4.2.0, is kept at `~/.docker-desktop-4.2.0-backup`.
 | Node | Role | Taint | Label | Advertises |
 | --- | --- | --- | --- | --- |
 | `desktop-control-plane` | API server, Kueue, JobSet, the Kluge controller, the team volume's server | its own | none | nothing |
-| `desktop-worker` | reserved pool | `kluge.dev/pool=reserved:NoSchedule` | `kluge.dev/gpu=sim` | `nvidia.com/gpu: 4` |
+| `desktop-worker` | reserved pool | `kluge.dev/pool=reserved:NoSchedule`, `nvidia.com/gpu:NoSchedule` | `kluge.dev/gpu=sim` | `nvidia.com/gpu: 4` |
 | `desktop-worker2` | reserved pool | the same | the same | `nvidia.com/gpu: 4` |
 
 The pool is two machines of four GPUs. That is the smallest pool that has both a per-machine shape and an `across`.
@@ -37,7 +37,7 @@ Kueue, JobSet, the Kluge controller, and the volume server tolerate the control-
 
 ## Simulated GPUs
 
-There is no device plugin. `up.sh` patches each worker's status to advertise the extended resource `nvidia.com/gpu: 4`. The scheduler and Kueue count it exactly as they count a real device. A pod that requests it is placed and runs. Nothing sets `CUDA_VISIBLE_DEVICES`, and no process can use a GPU.
+There is no device plugin. `up.sh` gives the workers the taint a cloud puts on a GPU node, and patches each worker's status to advertise the extended resource `nvidia.com/gpu: 4`. The scheduler and Kueue count it exactly as they count a real device. A pod that requests it is placed and runs. Nothing sets `CUDA_VISIBLE_DEVICES`, and no process can use a GPU.
 
 The patch was tried on this cluster on 2026-12-14. Both workers reported 4 allocatable. A node that restarts may forget it, so `up.sh` applies it every time.
 

@@ -57,3 +57,11 @@ fn the_controller_can_be_placed() {
     ]);
     assert!(yaml.contains("nodeSelector:\n        kubernetes.io/hostname: desktop-control-plane"), "{yaml}");
 }
+
+/// E28-T1: Kueue adds the flavor's tolerations to a pod it admits.
+#[test]
+fn the_flavor_tolerates_the_gpu_taint() {
+    let out = render(&[]);
+    let flavor = out.split("---").find(|doc| doc.contains("kind: ResourceFlavor")).unwrap();
+    assert!(flavor.contains("    - key: nvidia.com/gpu\n      operator: Exists\n      effect: NoSchedule\n"), "{flavor}");
+}

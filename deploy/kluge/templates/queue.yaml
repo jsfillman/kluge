@@ -10,6 +10,10 @@ spec:
       operator: Equal
       value: reserved
       effect: NoSchedule
+    # Clouds put this on every NVIDIA node. See docs/spec/cluster.md.
+    - key: nvidia.com/gpu
+      operator: Exists
+      effect: NoSchedule
 ---
 apiVersion: kueue.x-k8s.io/v1beta1
 kind: ClusterQueue

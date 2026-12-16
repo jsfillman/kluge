@@ -35,6 +35,7 @@ A namespace does not own nodes. The taint does. Any other service account that c
 - no retry: `backoffLimit: 0` on the Job and on each child Job of a JobSet. A run whose command fails is failed once, as a Slurm batch job is
 - working directory from `dir`
 - the shared filesystem mounted read-write only at the team root
+- tolerations for the Kluge taint and for `nvidia.com/gpu:NoSchedule`. Clouds put the second on every NVIDIA node, so that only pods that ask for a GPU land there. A Kluge pod always asks. No other toleration
 - env from `with`, plus the compatibility environment below
 
 Kueue admits the Job when the team's quota can hold every pod. The kube-scheduler places the pods. On a cloud cluster, Karpenter can add machines that already carry the Kluge taint and remove them when they are empty. On a static rack the nodes just sit there, reserved. Either way Kluge does not implement a scheduler.
