@@ -81,6 +81,8 @@ fn controller(base: &str) -> Handle {
             state.runs.push(StoredRun {
                 number: 0,
                 from: String::new(),
+                owner: String::new(),
+                groups: Vec::new(),
                 name: name.to_string(),
                 yaml: String::new(),
                 log: String::new(),
@@ -146,7 +148,8 @@ fn a_run_that_is_already_gone_is_still_cancelled() {
     assert_eq!(call(&handle, "DELETE", "/runs/held").0, 200);
     assert_eq!(deletes(&seen).len(), 2);
     let (_, rows) = call(&handle, "GET", "/runs");
-    assert!(rows.contains(r#""name":"held","number":0,"state":"cancelled""#), "{rows}");
+    let rows: Vec<serde_json::Value> = serde_json::from_str(&rows).unwrap();
+    assert!(rows.iter().any(|row| row["name"] == "held" && row["state"] == "cancelled"), "{rows:?}");
 }
 
 #[test]
@@ -160,5 +163,6 @@ fn a_cancelled_run_is_listed_as_cancelled_and_is_not_posted_again() {
     assert!(!seen.iter().any(|line| line.starts_with("POST")), "{seen:?}");
     drop(seen);
     let (_, rows) = call(&handle, "GET", "/runs");
-    assert!(rows.contains(r#""name":"held","number":0,"state":"cancelled""#), "{rows}");
+    let rows: Vec<serde_json::Value> = serde_json::from_str(&rows).unwrap();
+    assert!(rows.iter().any(|row| row["name"] == "held" && row["state"] == "cancelled"), "{rows:?}");
 }

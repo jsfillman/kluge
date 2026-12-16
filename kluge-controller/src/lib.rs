@@ -2,7 +2,7 @@ use kluge_check::{AdmitView, Diagnostic, FsView, NodeFact, Spec};
 use std::io::{Read, Write};
 
 mod accounts;
-pub use accounts::{user_command, Accounts};
+pub use accounts::{user_command, Accounts, Caller};
 
 mod store;
 pub use store::{spill_bytes, TeamStore};
@@ -22,6 +22,10 @@ pub struct Admission {
 }
 
 pub fn handle_check(method: &str, body: &str, run: &Run) -> (u16, String) {
+    check_for(method, body, run, &Caller::alone(""))
+}
+
+fn check_for(method: &str, body: &str, run: &Run, caller: &Caller) -> (u16, String) {
     if method != "POST" {
         return (400, "not a spec".to_string());
     }
@@ -52,10 +56,11 @@ pub fn handle_check(method: &str, body: &str, run: &Run) -> (u16, String) {
         fs: run.fs.clone(),
     };
     let _ = &mut checked;
-    let decision = admit(&checked);
+    let mut diagnostics = admit(&checked).diagnostics;
+    diagnostics.extend(caller.check(&checked.spec));
     (
         200,
-        serde_json::to_string(&decision.diagnostics).unwrap_or_else(|_| "[]".to_string()),
+        serde_json::to_string(&diagnostics).unwrap_or_else(|_| "[]".to_string()),
     )
 }
 
@@ -95,6 +100,10 @@ pub struct StoredRun {
     pub name: String,
     /// The uid of the `Run` object it came from. Empty when there is none.
     pub from: String,
+    /// Empty when it is nobody's.
+    pub owner: String,
+    /// The groups that can read it.
+    pub groups: Vec<String>,
     pub yaml: String,
     pub log: String,
     pub deleted: bool,
@@ -241,7 +250,7 @@ pub fn poll_once(base: &str, state: &mut State) -> Result<(), String> {
             quota: state.context.quota,
             fs: state.context.fs.clone(),
         };
-        let _ = start(state, &run, from);
+        let _ = start(state, &run, from, "");
     }
     read_states(state, &live);
     Ok(())
@@ -431,6 +440,8 @@ fn rebuild_runs(state: &mut State, live: &Live) {
         state.runs.push(StoredRun {
             number,
             from: String::new(),
+            owner: String::new(),
+            groups: Vec::new(),
             name: name.to_string(),
             yaml: String::new(),
             log: String::new(),
@@ -474,6 +485,8 @@ fn read_records(state: &mut State, live: &Live, records: &[serde_json::Value]) {
             number,
             name,
             from: text("from"),
+            owner: text("owner"),
+            groups: text("groups").split_whitespace().map(str::to_string).collect(),
             yaml: String::new(),
             log: String::new(),
             deleted,
@@ -489,7 +502,7 @@ fn read_records(state: &mut State, live: &Live, records: &[serde_json::Value]) {
 
 /// The next number, held by a record only one run can create. A record
 /// that is refused still uses up its number, and comes back with why.
-fn claim(state: &mut State, spec: &Spec, from: &str) -> (u64, Option<String>) {
+fn claim(state: &mut State, spec: &Spec, from: &str, owner: &str) -> (u64, Option<String>) {
     // The mounted team root, and not a list given by a test.
     let count = state
         .context
@@ -507,7 +520,7 @@ fn claim(state: &mut State, spec: &Spec, from: &str) -> (u64, Option<String>) {
         let number = last + 1;
         state.cluster.last = number;
         let posted = match state.apiserver.as_deref() {
-            Some(base) => post_text(base, RECORDS, &record_of(spec, number, from)),
+            Some(base) => post_text(base, RECORDS, &record_of(spec, number, from, owner)),
             None => Ok(()),
         };
         match posted {
@@ -531,7 +544,7 @@ fn claim(state: &mut State, spec: &Spec, from: &str) -> (u64, Option<String>) {
     }
 }
 
-fn record_of(spec: &Spec, number: u64, from: &str) -> String {
+fn record_of(spec: &Spec, number: u64, from: &str, owner: &str) -> String {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_secs());
@@ -549,6 +562,8 @@ fn record_of(spec: &Spec, number: u64, from: &str) -> String {
             "for": spec.duration.map_or(0, |wall| wall.as_secs()).to_string(),
             "submitted": now.to_string(),
             "from": from,
+            "owner": owner,
+            "groups": spec.group.join(" "),
         },
     })
     .to_string()
@@ -559,38 +574,51 @@ fn total_gpus(spec: &Spec) -> u64 {
 }
 
 /// Admit a run, number it, and create it. The answer is its number.
-fn start(state: &mut State, run: &Run, from: &str) -> Result<u64, Vec<Diagnostic>> {
+fn start(state: &mut State, run: &Run, from: &str, owner: &str) -> Result<u64, Vec<Diagnostic>> {
     let decision = admit(run);
     if !decision.accepted {
         return Err(decision.diagnostics);
     }
-    let (number, mut refused) = claim(state, &run.spec, from);
+    let (number, mut refused) = claim(state, &run.spec, from, owner);
     let yaml = render_for(run, number, &state.cluster);
     state.cluster.created.push(yaml.clone());
     if let (None, Some(base)) = (&refused, state.apiserver.clone()) {
         refused = HttpCluster { base }.create(&yaml).err();
     }
     let explain = refused.unwrap_or_else(|| explain_of(&decision));
-    push_run(state, &run.spec, number, from, yaml, explain);
+    push_run(state, &run.spec, number, from, owner, yaml, explain);
     Ok(number)
 }
 
-/// The run a path names: a number, or the latest with a name.
-fn find_run<'a>(runs: &'a [StoredRun], token: &str) -> Option<&'a StoredRun> {
+/// The runs a path can mean to this caller: the one with that number, or
+/// the caller's own with that name, or else the others' they can read.
+fn runs_named<'a>(runs: &'a [StoredRun], token: &str, caller: &Caller) -> Vec<&'a StoredRun> {
+    let readable = runs.iter().filter(|run| caller.reads(run));
     if let Ok(number) = token.parse::<u64>() {
-        return runs.iter().find(|run| run.number == number && number > 0);
+        return readable.filter(|run| run.number == number && number > 0).collect();
     }
-    runs.iter().filter(|run| run.name == token).max_by_key(|run| run.number)
+    let named: Vec<&StoredRun> = readable.filter(|run| run.name == token).collect();
+    let own: Vec<&StoredRun> = named.iter().copied().filter(|run| caller.owns(run)).collect();
+    if own.is_empty() { named } else { own }
+}
+
+/// The run a path names: a number, or the latest with a name.
+fn find_run<'a>(runs: &'a [StoredRun], token: &str, caller: &Caller) -> Option<&'a StoredRun> {
+    runs_named(runs, token, caller).into_iter().max_by_key(|run| run.number)
 }
 
 /// Cancel what a path names. A name has to mean one unfinished run.
-fn cancel(state: &mut State, token: &str) -> (u16, String) {
-    let unfinished: Vec<&StoredRun> = state.runs.iter().filter(|run| run.name == token && run.unfinished()).collect();
+fn cancel(state: &mut State, token: &str, caller: &Caller) -> (u16, String) {
+    let named = runs_named(&state.runs, token, caller);
+    if let Some(run) = named.first().filter(|run| !caller.admin && !caller.owns(run)) {
+        return (403, format!("{} is {}'s. Only they or an admin can cancel it.", run.label(), run.owner));
+    }
+    let unfinished: Vec<&StoredRun> = named.iter().copied().filter(|run| run.unfinished()).collect();
     if unfinished.len() > 1 {
         let list: Vec<String> = unfinished.iter().map(|run| format!("{} is {}", run.label(), run.state)).collect();
         return (409, format!("{}. Nothing was cancelled. Cancel one by its number.", list.join(", ")));
     }
-    let Some(run) = unfinished.first().copied().or_else(|| find_run(&state.runs, token)) else {
+    let Some(run) = unfinished.first().copied().or_else(|| find_run(&state.runs, token, caller)) else {
         return (404, format!("unknown run {token}"));
     };
     let (number, object, label) = (run.number, run.object(), run.label());
@@ -762,7 +790,7 @@ pub fn open_tls(
                     // The API server calls this port, and it has no token.
                     let admit = method == "POST" && path.split('?').next() == Some("/admit");
                     let (status, response) = if admit {
-                        dispatch(&method, &path, &body, &state)
+                        dispatch(&method, &path, &body, &state, &Caller::default())
                     } else {
                         (404, String::new())
                     };
@@ -864,33 +892,34 @@ fn dispatch(
     path: &str,
     body: &str,
     state: &std::sync::Mutex<State>,
+    caller: &Caller,
 ) -> (u16, String) {
     let mut state = state.lock().expect("api state");
     // The API server calls the webhook as /admit?timeout=10s.
     let path = path.split('?').next().unwrap_or(path);
     match (method, path) {
-        ("POST", "/check") => handle_check(method, body, &state.context),
+        ("POST", "/check") => check_for(method, body, &state.context, caller),
         ("POST", "/admit") => admit_review(body, &state.context),
-        ("POST", "/runs") => post_run(body, &mut state),
-        ("GET", "/runs") => (200, runs_json(&state.runs)),
+        ("POST", "/runs") => post_run(body, &mut state, caller),
+        ("GET", "/runs") => (200, runs_json(&state.runs, caller)),
         ("GET", "/pool") => (200, pool_json(&state.context.nodes)),
         ("GET", path) if path.starts_with("/runs/") && path.ends_with("/explain") => {
             let name = &path["/runs/".len()..path.len() - "/explain".len()];
-            match find_run(&state.runs, name).filter(|run| !run.deleted) {
+            match find_run(&state.runs, name, caller).filter(|run| !run.deleted) {
                 Some(run) => (200, explain_body(run)),
                 None => (404, String::new()),
             }
         }
         ("GET", path) if path.starts_with("/runs/") && path.ends_with("/attach") => {
             let name = &path["/runs/".len()..path.len() - "/attach".len()];
-            match find_run(&state.runs, name).filter(|run| !run.deleted) {
+            match find_run(&state.runs, name, caller).filter(|run| !run.deleted) {
                 Some(run) => (200, format!("pod/{}", run.object())),
                 None => (404, String::new()),
             }
         }
         ("GET", path) if path.starts_with("/runs/") && path.ends_with("/logs") => {
             let name = &path["/runs/".len()..path.len() - "/logs".len()];
-            match find_run(&state.runs, name) {
+            match find_run(&state.runs, name, caller) {
                 Some(run) => match state.apiserver.as_deref() {
                     Some(base) => (200, pod_log(base, &run.object())),
                     None => (200, run.log.clone()),
@@ -899,13 +928,13 @@ fn dispatch(
             }
         }
         ("DELETE", path) if path.starts_with("/runs/") => {
-            cancel(&mut state, path.trim_start_matches("/runs/"))
+            cancel(&mut state, path.trim_start_matches("/runs/"), caller)
         }
         _ => (404, String::new()),
     }
 }
 
-fn post_run(body: &str, state: &mut State) -> (u16, String) {
+fn post_run(body: &str, state: &mut State, caller: &Caller) -> (u16, String) {
     let spec: Spec = match serde_json::from_str(body) {
         Ok(spec) => spec,
         Err(err) => return (400, err.to_string()),
@@ -921,16 +950,20 @@ fn post_run(body: &str, state: &mut State) -> (u16, String) {
     let also: Vec<u64> = state
         .runs
         .iter()
-        .filter(|run| run.name == name && run.unfinished())
+        .filter(|run| run.name == name && run.unfinished() && caller.owns(run))
         .map(|run| run.number)
         .collect();
-    match start(state, &run, "") {
+    let refused = caller.check(&run.spec);
+    if !refused.is_empty() {
+        return (400, serde_json::to_string(&refused).unwrap_or_else(|_| "[]".to_string()));
+    }
+    match start(state, &run, "", caller.owner()) {
         Ok(number) => (200, serde_json::json!({ "name": name, "number": number, "also": also }).to_string()),
         Err(diagnostics) => (400, serde_json::to_string(&diagnostics).unwrap_or_else(|_| "[]".to_string())),
     }
 }
 
-fn push_run(state: &mut State, spec: &Spec, number: u64, from: &str, yaml: String, explain: String) {
+fn push_run(state: &mut State, spec: &Spec, number: u64, from: &str, owner: &str, yaml: String, explain: String) {
     let name = spec.name.as_deref().unwrap_or("kluge");
     if let Some(store) = &state.store {
         store.remember(&kluge_check::object_name(name, number), spec.dir.as_deref(), spec.into.as_deref());
@@ -938,6 +971,8 @@ fn push_run(state: &mut State, spec: &Spec, number: u64, from: &str, yaml: Strin
     state.runs.push(StoredRun {
         number,
         from: from.to_string(),
+        owner: owner.to_string(),
+        groups: spec.group.clone(),
         name: name.to_string(),
         yaml,
         log: String::new(),
@@ -994,7 +1029,7 @@ fn pool_json(nodes: &[NodeFact]) -> String {
     serde_json::to_string(&rows).unwrap_or_else(|_| "[]".to_string())
 }
 
-fn runs_json(runs: &[StoredRun]) -> String {
+fn runs_json(runs: &[StoredRun], caller: &Caller) -> String {
     let now = std::time::SystemTime::now();
     let rows: Vec<_> = runs
         .iter()
@@ -1003,13 +1038,17 @@ fn runs_json(runs: &[StoredRun]) -> String {
                 .duration_since(run.started)
                 .map(|wait| wait.as_secs())
                 .unwrap_or(0);
+            // To anyone else a run is its stats only.
+            let shown = |text: &str| if caller.reads(run) { text.to_string() } else { String::new() };
             serde_json::json!({
                 "number": run.number,
-                "name": run.name,
+                "name": shown(&run.name),
+                "owner": shown(&run.owner),
+                "mine": caller.owns(run),
                 "state": run.state,
                 "gpus": run.gpus,
                 "age": age,
-                "explain": run.explain,
+                "explain": shown(&run.explain),
                 "across": run.across,
                 "for": run.wall,
             })
@@ -1168,13 +1207,22 @@ fn answer(stream: &mut std::net::TcpStream, state: &std::sync::Mutex<State>) {
     let (store, object, caller) = {
         let state = state.lock().expect("api state");
         let caller = match &state.accounts {
-            Some(accounts) => accounts.caller(&head).map(str::to_string),
-            None => Some(state.context.view.caller.clone().unwrap_or_default()),
+            Some(accounts) => accounts.caller(&head),
+            None => Some(Caller::alone(state.context.view.caller.as_deref().unwrap_or(""))),
         };
         let run = path.strip_prefix("/runs/").and_then(|rest| rest.strip_suffix("/outputs"));
-        (state.store.clone(), run.and_then(|token| find_run(&state.runs, token)).map(StoredRun::object), caller)
+        // The store knows a run by what its Job is called. It is asked for
+        // no run that this caller cannot read.
+        let object = run.map(|token| {
+            caller
+                .as_ref()
+                .and_then(|caller| find_run(&state.runs, token, caller))
+                .map(StoredRun::object)
+                .or_else(|| state.accounts.is_none().then(|| token.to_string()))
+                .unwrap_or_default()
+        });
+        (state.store.clone(), object, caller)
     };
-    // The store knows a run by what its Job is called.
     let path = object.map_or(path, |object| format!("/runs/{object}/outputs"));
     let reply = match (store, caller) {
         (_, None) => {
@@ -1183,7 +1231,7 @@ fn answer(stream: &mut std::net::TcpStream, state: &std::sync::Mutex<State>) {
             store::Reply::new(401, "auth.identity: run `kluge login`")
         }
         (_, Some(caller)) if method == "GET" && path == "/whoami" => {
-            store::Reply::new(200, serde_json::json!({ "user": caller }).to_string())
+            store::Reply::new(200, caller.describe().to_string())
         }
         (Some(store), _) if TeamStore::routes(&path) => {
             let range = head.lines().find_map(|line| {
@@ -1196,16 +1244,17 @@ fn answer(stream: &mut std::net::TcpStream, state: &std::sync::Mutex<State>) {
             let _ = std::io::copy(&mut (&mut body).take(1 << 20), &mut std::io::sink());
             reply
         }
-        _ => {
+        (_, Some(caller)) => {
             let mut raw = Vec::new();
             let _ = body.read_to_end(&mut raw);
-            let (status, text) = dispatch(&method, &path, &String::from_utf8_lossy(&raw), state);
+            let (status, text) = dispatch(&method, &path, &String::from_utf8_lossy(&raw), state, &caller);
             store::Reply { status, headers: Vec::new(), body: store::Body::Bytes(text.into_bytes()) }
         }
     };
     let reason = match reply.status {
         200 => "OK",
         401 => "Unauthorized",
+        403 => "Forbidden",
         404 => "Not Found",
         409 => "Conflict",
         _ => "Bad Request",

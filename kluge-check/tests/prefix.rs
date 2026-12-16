@@ -50,6 +50,7 @@ fn first_letters_are_unique_in_each_table() {
     ];
     let phrases = [
         "run", "on", "across", "for", "use", "name", "into", "with", "team", "dir", "project",
+        "group",
     ];
     assert_eq!(VERBS, verbs);
     assert_eq!(PHRASES, phrases);

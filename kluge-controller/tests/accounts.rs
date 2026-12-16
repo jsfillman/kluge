@@ -146,8 +146,8 @@ fn a_token_is_its_user() {
     assert_ne!(ada, bo);
     assert_eq!(ada.len(), "kluge_".len() + 64);
     poll(&handle, &base);
-    assert_eq!(whoami(&handle, &ada), (200, r#"{"user":"ada"}"#.to_string()));
-    assert_eq!(whoami(&handle, &bo), (200, r#"{"user":"bo"}"#.to_string()));
+    assert_eq!(whoami(&handle, &ada), (200, r#"{"admin":false,"groups":[],"user":"ada"}"#.to_string()));
+    assert_eq!(whoami(&handle, &bo), (200, r#"{"admin":false,"groups":[],"user":"bo"}"#.to_string()));
     assert_eq!(call(&handle, "GET", "/pool", Some(&format!("Bearer {ada}"))), (200, "[]".to_string()));
 }
 
@@ -202,5 +202,5 @@ fn with_no_provider_the_api_is_as_it_was() {
     let handle = controller(&base);
     handle.state.lock().unwrap().accounts = None;
     assert_eq!(call(&handle, "GET", "/runs", None), (200, "[]".to_string()));
-    assert_eq!(whoami(&handle, "kluge_any"), (200, r#"{"user":"kluge"}"#.to_string()));
+    assert_eq!(whoami(&handle, "kluge_any"), (200, r#"{"admin":true,"groups":[],"user":"kluge"}"#.to_string()));
 }

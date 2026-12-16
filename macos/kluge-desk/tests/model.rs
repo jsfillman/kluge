@@ -137,3 +137,12 @@ fn two_runs_with_one_name_are_two_rows() {
     assert!(view.select("8"));
     assert_eq!(view.selected_row().unwrap().state, "pending");
 }
+
+/// E27-T2: a run the caller may not read has no name to show.
+#[test]
+fn a_run_with_no_name_is_private() {
+    let mut view = View::default();
+    view.read(Ok(r#"{"pool":[],"runs":[{"number":7,"name":"","state":"running","gpus":4}]}"#));
+    assert_eq!(view.rows[0].title(), "private");
+    assert_eq!(view.selected.as_deref(), Some("7"));
+}

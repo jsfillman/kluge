@@ -789,7 +789,8 @@ fn live_snapshot(base: &str) -> Result<(kluge_check::LoadSnapshot, serde_json::V
             let age = number(row, "age");
             Some(kluge_check::LoadJob {
                 name: row_label(row),
-                owner: caller.clone(),
+                // An API with no accounts says nothing about whose it is.
+                owner: if row["mine"] == false { String::new() } else { caller.clone() },
                 on: (number(row, "gpus") / across) as u32,
                 across: across as u32,
                 for_hours: number(row, "for") as f64 / 3600.0,
@@ -811,9 +812,14 @@ fn live_snapshot(base: &str) -> Result<(kluge_check::LoadSnapshot, serde_json::V
     ))
 }
 
+/// A run the caller may not read has no name.
+fn shown_name(name: &str) -> &str {
+    if name.is_empty() { "-" } else { name }
+}
+
 /// A row of `GET /runs` as a person calls it: `train #42`.
 fn row_label(row: &serde_json::Value) -> String {
-    kluge_check::run_label(row["name"].as_str().unwrap_or(""), row["number"].as_u64().unwrap_or(0))
+    kluge_check::run_label(shown_name(row["name"].as_str().unwrap_or("")), row["number"].as_u64().unwrap_or(0))
 }
 
 fn files_command(args: &[String], api: Option<&str>) -> (i32, String) {
@@ -1253,7 +1259,7 @@ fn status_table(rows: &[StatusRow]) -> String {
             (true, 0) => "- ".to_string(),
             (true, number) => format!("{number} "),
         };
-        lines.push(format!("{number}{} {} {} {}", row.name, row.state, row.gpus, row.age));
+        lines.push(format!("{number}{} {} {} {}", shown_name(&row.name), row.state, row.gpus, row.age));
     }
     lines.join("\n")
 }

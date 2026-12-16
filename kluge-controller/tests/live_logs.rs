@@ -72,6 +72,8 @@ fn logs(name: &str) -> (u16, String) {
             state.runs.push(StoredRun {
                 number: 0,
                 from: String::new(),
+                owner: String::new(),
+                groups: Vec::new(),
                 name: run.to_string(),
                 yaml: String::new(),
                 log: String::new(),

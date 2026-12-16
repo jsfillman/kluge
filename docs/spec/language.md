@@ -44,6 +44,7 @@ Phrases have their own prefix tree. `a` is `attach` after `kluge`, and `across` 
 | `w` | `with` | One `KEY=VAL`. Repeatable in a layer. A later layer that sets `with` replaces the earlier pairs |
 | `t` | `team` | The account that is charged. Slurm's account maps here |
 | `d` | `dir` | Working directory on the shared filesystem |
+| `g` | `group` | The groups that can read the run. One or more. With none, the run is private. See [identity](identity.md) |
 | `p` | `project` | The work a priority window may bump. Not the billing account. See [queue](queue.md) |
 
 `from` is a whole-word synonym of `use`. `as` is a whole-word synonym of `name`. `f` stays `for`.
@@ -54,7 +55,7 @@ Leading dashes are ignored on a phrase name, so `--on`, `-on`, `on`, and `o` mat
 
 A typed command with arguments is one quoted word: `kluge run 'python -u train.py --lr 3' on 1 h100 for 1h`. Without the quotes the word after the command has to be a phrase. A word that is not one is refused. A dashed abbreviation there, such as `-u` or `-n`, is refused too, because it is nearly always the program's own flag: `python -u train.py` would otherwise run `python` in an image called `train.py`. Both refusals print the quoted command. A whole name with dashes, such as `--on`, is still a phrase there. So is an abbreviation later in the sentence, and one after a `*.kluge` or `*.sbatch` file, which has no arguments.
 
-Free first letters for later phrases: `b e g h j k l m q v x y z`.
+Free first letters for later phrases: `b e h j k l m q v x y z`.
 
 ## Where a value comes from
 

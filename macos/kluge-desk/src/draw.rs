@@ -619,7 +619,7 @@ fn runs(canvas: &Canvas, view: &View, layout: &Layout) {
         let ink = if row.live() { token(Colors::TEXT_PRIMARY) } else { alpha(token(Colors::TEXT_SECONDARY), 0.85) };
         let chip = if row.live() { color } else { alpha(color, 0.35) };
         canvas.draw_round_rect(Rect::from_xywh(columns[0] - 12.0, middle - 8.0, 4.0, 16.0), 2.0, 2.0, &fill(chip));
-        let words = clip_text(&row.name, if row.number == 0 { 22 } else { 17 });
+        let words = clip_text(row.title(), if row.number == 0 { 22 } else { 17 });
         if row.live() {
             bold(canvas, &words, columns[0], middle + 5.0, 14.0, ink);
         } else {
@@ -656,7 +656,7 @@ fn detail(canvas: &Canvas, view: &View, bounds: Rect) {
         panel(canvas, "RUN", bounds);
         return;
     };
-    let words = if row.number == 0 { row.name.to_uppercase() } else { format!("{} #{}", row.name.to_uppercase(), row.number) };
+    let words = if row.number == 0 { row.title().to_uppercase() } else { format!("{} #{}", row.title().to_uppercase(), row.number) };
     panel(canvas, &words, bounds);
     let left = bounds.left + PAD;
     let right = bounds.right - PAD;

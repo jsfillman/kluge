@@ -30,6 +30,11 @@ pub struct Row {
 }
 
 impl Row {
+    /// The name to show. A run the caller may not read has none.
+    pub fn title(&self) -> &str {
+        if self.name.is_empty() { "private" } else { &self.name }
+    }
+
     /// What names this run and no other: its number, or else its name.
     pub fn key(&self) -> String {
         if self.number == 0 { self.name.clone() } else { self.number.to_string() }

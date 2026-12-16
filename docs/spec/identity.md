@@ -15,7 +15,7 @@ With `auth.provider: local` the controller keeps the accounts in one Secret in i
 
 There are no passwords. A token is 32 random bytes, so it cannot be guessed and needs no lockout, no strength rule, and no reset by mail. A lost token is replaced.
 
-An admin is someone who can `kubectl exec` into the controller. There is no admin account, and no way to make a user over the API:
+An admin is someone who can `kubectl exec` into the controller. There is no way to make a user over the API. An account marked as admin sees and cancels every run, and cannot make users:
 
 ```text
 kubectl -n kluge exec deploy/kluge-controller -c controller -- kluge-controller user add ada
@@ -28,7 +28,7 @@ A user name matches `^[a-z][a-z0-9-]{0,31}$`. Adding a user who exists is an err
 
 ## The token
 
-A request carries `Authorization: Bearer <token>`. With a provider set, every path of the API needs one, the storage paths included. The exception is `POST /admit` on the webhook's port, which the API server calls. A request with no token, or one that is not known, is answered 401 with `auth.identity` and the words `run kluge login`. `GET /whoami` returns `{"user":"<name>"}`.
+A request carries `Authorization: Bearer <token>`. With a provider set, every path of the API needs one, the storage paths included. The exception is `POST /admit` on the webhook's port, which the API server calls. A request with no token, or one that is not known, is answered 401 with `auth.identity` and the words `run kluge login`. `GET /whoami` says who it is.
 
 `auth.provider: ""` is the API as it was: anyone who can reach it is the one caller. The chart's default is `local`.
 
@@ -38,13 +38,27 @@ The API is plain HTTP. `kubectl port-forward` and a private network protect the 
 
 ## Runs
 
-Not built. E27-T2.
+Decided by the owner on 2026-12-15: to anyone who may not read it, a run is its stats only. An admin sees everything.
 
-- A run has an owner, the caller who submitted it. A `Run` made with `kubectl apply` belongs to nobody, and only an admin can cancel it.
-- Only the owner cancels a run.
-- `group vision nlp` on a run shares it with those groups. The phrase's letter is `g`. With no `group`, the run is private. The owner must be in each group named.
-- The owner, and the members of the run's groups, can read its logs, its explain line, its outputs, and its files. To anyone else it is a row with its owner, state, and GPUs, so that a full pool can be explained. Its name is not shown.
-- `team` is checked against the groups of the caller.
+- A run has an owner, the caller who submitted it. Its record keeps the owner and the groups, so a restart does not change who may read it. A `Run` made with `kubectl apply`, and a Job that Kluge did not number, belong to nobody: only an admin can read or cancel them.
+- **Who may read a run:** its owner, a member of one of its groups, and an admin. That covers its name, owner, explain line, logs, attach target, and outputs.
+- **Who may cancel it:** its owner and an admin. Someone who can read it and not cancel it is answered 403.
+- **Anyone else** gets its row in `GET /runs` with the number, state, GPUs, machines, age, and wall time, so that a full pool can be explained. The name, owner, and explain line are empty strings. Every other path answers 404, the same as for a run that does not exist.
+- `group vision nlp` on a run shares it with those groups. The phrase's letter is `g`. With no `group`, the run is private. `group` with nothing after it makes one run private when the `Klugefile` shares them all. The caller must be in each group named, or be an admin, or the run is refused with `auth.group`.
+- With a provider set, `team` must be one of the caller's groups, or the caller an admin. Otherwise it is `auth.team`. `team.names` still holds as well.
+- A name means the caller's own runs first. `kluge logs train` is the caller's latest `train`, and only when they have none, the latest `train` they can read. `also` in the answer to a submit lists only the caller's own runs.
+- A row has `mine`, true for the caller's own runs. `kluge load` and the load window count those as mine. A run with no name to show is `-` in `kluge status` and `private` in the window.
+
+A user's groups, and whether they are an admin, are set with the account:
+
+```text
+kluge-controller user add ada --group vision --group nlp
+kluge-controller user add root-ada --admin
+kluge-controller user set ada --group vision     replaces the groups and the admin mark
+kluge-controller user list                       each user, `admin`, and the groups
+```
+
+A group is made by naming it, and its name has the form of a user name. A new token does not change them. `GET /whoami` returns `user`, `groups`, and `admin`. With no provider the one caller is an admin.
 
 ## Files
 

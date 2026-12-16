@@ -124,6 +124,7 @@ The controller reads that pool from the API's node list and pod list. A node is 
 | `image.denied` | Image is outside the allowlist or unpinned when pins are required |
 | `image.pull` | The cluster cannot pull the image |
 | `auth.team` | Caller cannot charge this team |
+| `auth.group` | Caller is not in a group the run names |
 | `auth.identity` | Caller is not authenticated |
 
 Waiting for capacity does not use an error code. It is a note, `pool.waiting`, attached to a successful submit and shown by `status` and `explain`.

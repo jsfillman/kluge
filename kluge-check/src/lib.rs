@@ -110,6 +110,11 @@ pub fn check_admit(spec: &Spec, view: &AdmitView) -> Vec<Diagnostic> {
     diagnostics
 }
 
+/// A server's own refusal, as a diagnostic about one phrase.
+pub fn refusal_of(code: Code, message: &str, text: &str) -> Diagnostic {
+    plain(code, message, 1, text)
+}
+
 fn valid_name(name: &str) -> bool {
     let mut chars = name.chars();
     let Some(first) = chars.next() else {
@@ -1459,6 +1464,8 @@ pub enum Code {
     ImagePull,
     #[serde(rename = "auth.team")]
     AuthTeam,
+    #[serde(rename = "auth.group")]
+    AuthGroup,
     #[serde(rename = "auth.identity")]
     AuthIdentity,
 }
@@ -1595,6 +1602,7 @@ pub fn read_sbatch(text: &str) -> Result<Spec, SbatchError> {
         team: None,
         dir: None,
         project: None,
+        group: Vec::new(),
         cpus: None,
         memory: None,
         script: None,
@@ -1781,6 +1789,9 @@ pub fn render_sentence(spec: &Spec) -> String {
     if let Some(project) = &spec.project {
         lines.push(format!("project {project}"));
     }
+    if !spec.group.is_empty() {
+        lines.push(format!("group {}", spec.group.join(" ")));
+    }
     if let Some(dir) = &spec.dir {
         lines.push(format!("dir {dir}"));
     }
@@ -1836,6 +1847,9 @@ pub struct Spec {
     pub dir: Option<String>,
     #[serde(default)]
     pub project: Option<String>,
+    /// The groups that can read the run. None of them is a private run.
+    #[serde(default)]
+    pub group: Vec<String>,
     pub cpus: Option<String>,
     pub memory: Option<String>,
     pub script: Option<String>,
@@ -1908,6 +1922,7 @@ pub fn resolve(
         team: None,
         dir: None,
         project: None,
+        group: Vec::new(),
         cpus: None,
         memory: None,
         script: None,
@@ -1950,6 +1965,7 @@ pub fn resolve_over(klugefile: &[Phrase], middle: Spec, cli: &[Phrase]) -> Resul
     spec.team = None;
     spec.dir = None;
     spec.project = None;
+    spec.group = Vec::new();
     apply(&mut spec, &mut origin, klugefile, Layer::Klugefile)?;
     let mut take = |name: &'static str| {
         if let Some(slot) = origin.iter_mut().find(|(known, _)| *known == name) {
@@ -2007,6 +2023,10 @@ pub fn resolve_over(klugefile: &[Phrase], middle: Spec, cli: &[Phrase]) -> Resul
     if middle.project.is_some() {
         spec.project = middle.project;
         take("project");
+    }
+    if !middle.group.is_empty() {
+        spec.group = middle.group;
+        take("group");
     }
     apply(&mut spec, &mut origin, cli, Layer::Cli)?;
     if spec.run.is_empty() && spec.script.is_none() {
@@ -2081,6 +2101,7 @@ fn set_phrase(spec: &mut Spec, phrase: &Phrase) -> Result<(), ResolveError> {
         "team" => spec.team = Some(phrase.value.clone()),
         "dir" => spec.dir = Some(phrase.value.clone()),
         "project" => spec.project = Some(phrase.value.clone()),
+        "group" => spec.group = phrase.value.split_whitespace().map(str::to_string).collect(),
         _ => {}
     }
     Ok(())
@@ -2283,6 +2304,7 @@ pub const VERBS: &[&str] = &[
 
 pub const PHRASES: &[&str] = &[
     "run", "on", "across", "for", "use", "name", "into", "with", "team", "dir", "project",
+    "group",
 ];
 
 const VERB_SYNONYMS: &[(&str, &str)] = &[("ssh", "attach"), ("stop", "cancel")];

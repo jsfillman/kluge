@@ -39,6 +39,8 @@ fn stored(name: &str) -> StoredRun {
     StoredRun {
         number: 0,
         from: String::new(),
+        owner: String::new(),
+        groups: Vec::new(),
         name: name.to_string(),
         yaml: String::new(),
         log: String::new(),
