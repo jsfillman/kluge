@@ -49,7 +49,7 @@ This is not a mock of the cluster. It does not close E8-T3. E8-T3 needs a device
 
 The node containers do not see the Mac's filesystem, and a `hostPath` is a different directory on each node. A run with `across 2` needs one tree on both machines.
 
-`deploy/local/team-volume.yaml` is therefore a small NFSv4 server in the `kluge` namespace, backed by a `standard` volume on the control-plane node, and a `ReadWriteMany` PersistentVolume and claim named `team` that point at it. The VM's kernel has the NFS server built in. `team.root` is `/scratch/kluge`.
+`deploy/local/team-volume.yaml` is therefore a small NFSv4 server in the `kluge` namespace, backed by a `standard` volume on the control-plane node, and a `ReadWriteMany` PersistentVolume and claim named `team` that point at it. The VM's kernel has the NFS server built in. The export is `secure`: a run cannot open a low port, so it cannot speak NFS to the server and claim another uid. `team.root` is `/scratch/kluge`.
 
 This is the local cluster's shared filesystem and nothing more. The laptop does not mount it. `volume.cache: team` in the local values lets the controller offer it as [storage](storage.md) "The team root as the store" says. To look at the tree from the Mac, `kubectl exec` into the server pod.
 
@@ -114,5 +114,5 @@ Today they are Kueue v0.13.10 and JobSet v0.8.2. The proof for E23-T1 records ho
 | The webhook refuses a bad `Run` | RDMA, or any device plugin |
 | Kueue admits, and holds a job that does not fit | Wall-clock behaviour of a week-long job |
 | A Job and a two-machine JobSet reach `Succeeded` | Image pulls from a private registry |
-| `status`, `logs`, `cancel`, `explain` on live objects | Privacy between people. Until E27-T3 every run can read every file on the team volume |
+| `status`, `logs`, `cancel`, `explain` on live objects | Privacy on another file server. Here it rests on NFS with Unix uids |
 | The rank, the hosts file, and `srun` across two pods | Slinky beside Kluge, or a production filesystem |

@@ -60,6 +60,7 @@ fn local_site() -> kluge_check::Site {
         root: Some("/scratch/kluge".to_string()),
         claim: "shared".to_string(),
         memory: "256Mi".to_string(),
+        person: None,
     }
 }
 

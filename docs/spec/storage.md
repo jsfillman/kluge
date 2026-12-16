@@ -56,7 +56,7 @@ The first build has no separate chunk service and no bucket. With `volume.cache:
 - **Paths.** A path is relative to the team root. `..`, an absolute path, a name that starts with `.kluge`, and a path that leaves the root through a link are refused with 400. A path is percent-encoded on the wire.
 - **`GET /runs/{name}/outputs`** lists the objects under that run's `into`.
 
-This is no more access than submitting a run already gives: a run mounts the same tree read-write. It has the same caller, which the API does not know until E25-T3.
+This is no more access than submitting a run already gives: a run mounts the same tree read-write. With accounts, both are held to what the caller's uid may do. A file the caller cannot read is not listed, and a path they cannot write answers 403. See [identity](identity.md) "Files".
 
 `volume.bucket` and a separate chunk service keep the protocol and are not built.
 

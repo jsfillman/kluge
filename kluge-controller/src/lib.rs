@@ -1,11 +1,14 @@
-use kluge_check::{AdmitView, Diagnostic, FsView, NodeFact, Spec};
+use kluge_check::{AdmitView, Diagnostic, FsView, NodeFact, Person, Spec};
 use std::io::{Read, Write};
 
 mod accounts;
 pub use accounts::{user_command, Accounts, Caller};
 
+mod person;
+pub use person::{check_dirs, close_root, make_home, prepare_dirs};
+
 mod store;
-pub use store::{spill_bytes, TeamStore};
+pub use store::{spill_bytes, Body, TeamStore};
 
 pub struct Run {
     pub spec: Spec,
@@ -22,10 +25,10 @@ pub struct Admission {
 }
 
 pub fn handle_check(method: &str, body: &str, run: &Run) -> (u16, String) {
-    check_for(method, body, run, &Caller::alone(""))
+    check_for(method, body, run, &Caller::alone(""), None)
 }
 
-fn check_for(method: &str, body: &str, run: &Run, caller: &Caller) -> (u16, String) {
+fn check_for(method: &str, body: &str, run: &Run, caller: &Caller, person: Option<&Person>) -> (u16, String) {
     if method != "POST" {
         return (400, "not a spec".to_string());
     }
@@ -55,8 +58,8 @@ fn check_for(method: &str, body: &str, run: &Run, caller: &Caller) -> (u16, Stri
         quota: run.quota,
         fs: run.fs.clone(),
     };
-    let _ = &mut checked;
-    let mut diagnostics = admit(&checked).diagnostics;
+    at_home(&mut checked.spec, person);
+    let mut diagnostics = admit_as(&checked, person).diagnostics;
     diagnostics.extend(caller.check(&checked.spec));
     (
         200,
@@ -188,7 +191,7 @@ pub fn patch_webhook(base: &str, bundle: &str) -> Result<(), String> {
 pub fn poll_once(base: &str, state: &mut State) -> Result<(), String> {
     if state.accounts.is_some() {
         // A read that fails keeps the last list.
-        match Accounts::read(base) {
+        match Accounts::settle(base) {
             Ok(accounts) => state.accounts = Some(accounts),
             Err(why) => eprintln!("kluge-accounts: {why}"),
         }
@@ -250,7 +253,8 @@ pub fn poll_once(base: &str, state: &mut State) -> Result<(), String> {
             quota: state.context.quota,
             fs: state.context.fs.clone(),
         };
-        let _ = start(state, &run, from, "");
+        let Ok(person) = person_for(state, None, &[]) else { continue };
+        let _ = start(state, &run, from, "", person.as_ref());
     }
     read_states(state, &live);
     Ok(())
@@ -574,13 +578,19 @@ fn total_gpus(spec: &Spec) -> u64 {
 }
 
 /// Admit a run, number it, and create it. The answer is its number.
-fn start(state: &mut State, run: &Run, from: &str, owner: &str) -> Result<u64, Vec<Diagnostic>> {
-    let decision = admit(run);
+fn start(state: &mut State, run: &Run, from: &str, owner: &str, person: Option<&Person>) -> Result<u64, Vec<Diagnostic>> {
+    let decision = admit_as(run, person);
     if !decision.accepted {
         return Err(decision.diagnostics);
     }
+    if let Some(person) = person.filter(|_| run.fs.existing.is_empty()) {
+        if let Err(why) = prepare_dirs(&run.spec, std::path::Path::new(&run.fs.root), person) {
+            let into = run.spec.into.as_deref().unwrap_or_default();
+            return Err(vec![kluge_check::refusal_of(kluge_check::Code::PathDenied, &why, into)]);
+        }
+    }
     let (number, mut refused) = claim(state, &run.spec, from, owner);
-    let yaml = render_for(run, number, &state.cluster);
+    let yaml = render_for(run, number, &state.cluster, person);
     state.cluster.created.push(yaml.clone());
     if let (None, Some(base)) = (&refused, state.apiserver.clone()) {
         refused = HttpCluster { base }.create(&yaml).err();
@@ -675,14 +685,15 @@ pub fn sync(run: &Run, cluster: &mut MemoryCluster) -> bool {
     if cluster.created.iter().any(|yaml| yaml.contains(&marker)) {
         return true;
     }
-    let yaml = render_for(run, 0, cluster);
+    let yaml = render_for(run, 0, cluster, None);
     cluster.created.push(yaml);
     true
 }
 
-fn render_for(run: &Run, number: u64, cluster: &MemoryCluster) -> String {
+fn render_for(run: &Run, number: u64, cluster: &MemoryCluster, person: Option<&Person>) -> String {
     let site = kluge_check::Site {
         root: Some(run.fs.root.clone()),
+        person: person.cloned(),
         ..cluster.site.clone()
     };
     kluge_check::render_run(&run.spec, number, "kluge", 0, &site)
@@ -898,7 +909,11 @@ fn dispatch(
     // The API server calls the webhook as /admit?timeout=10s.
     let path = path.split('?').next().unwrap_or(path);
     match (method, path) {
-        ("POST", "/check") => check_for(method, body, &state.context, caller),
+        // The gid of new groups waits for the run. A check makes nothing.
+        ("POST", "/check") => match person_for(&mut state, Some(caller), &[]) {
+            Ok(person) => check_for(method, body, &state.context, caller, person.as_ref()),
+            Err(why) => (500, why),
+        },
         ("POST", "/admit") => admit_review(body, &state.context),
         ("POST", "/runs") => post_run(body, &mut state, caller),
         ("GET", "/runs") => (200, runs_json(&state.runs, caller)),
@@ -934,13 +949,33 @@ fn dispatch(
     }
 }
 
+/// Who a run by this caller is in its pod, with their home made. None when
+/// there are no accounts: then it is whoever the image says.
+fn person_for(state: &mut State, caller: Option<&Caller>, groups: &[String]) -> Result<Option<Person>, String> {
+    let Some(accounts) = &mut state.accounts else { return Ok(None) };
+    let root = state.context.fs.root.clone();
+    let person = accounts.person(state.apiserver.as_deref(), caller, groups, &root)?;
+    // A list of directories, as the tests give, is not a tree to make one in.
+    if state.context.fs.existing.is_empty() {
+        make_home(std::path::Path::new(&root), &person)?;
+    }
+    Ok(Some(person))
+}
+
+/// A run that names no `dir` works in its owner's home.
+fn at_home(spec: &mut Spec, person: Option<&Person>) {
+    if spec.dir.is_none() {
+        spec.dir = person.and_then(|person| person.home.clone());
+    }
+}
+
 fn post_run(body: &str, state: &mut State, caller: &Caller) -> (u16, String) {
     let spec: Spec = match serde_json::from_str(body) {
         Ok(spec) => spec,
         Err(err) => return (400, err.to_string()),
     };
     let name = spec.name.clone().unwrap_or_else(|| "kluge".to_string());
-    let run = Run {
+    let mut run = Run {
         spec,
         view: state.context.view.clone(),
         nodes: state.context.nodes.clone(),
@@ -957,7 +992,12 @@ fn post_run(body: &str, state: &mut State, caller: &Caller) -> (u16, String) {
     if !refused.is_empty() {
         return (400, serde_json::to_string(&refused).unwrap_or_else(|_| "[]".to_string()));
     }
-    match start(state, &run, "", caller.owner()) {
+    let person = match person_for(state, Some(caller), &run.spec.group) {
+        Ok(person) => person,
+        Err(why) => return (500, why),
+    };
+    at_home(&mut run.spec, person.as_ref());
+    match start(state, &run, "", caller.owner(), person.as_ref()) {
         Ok(number) => (200, serde_json::json!({ "name": name, "number": number, "also": also }).to_string()),
         Err(diagnostics) => (400, serde_json::to_string(&diagnostics).unwrap_or_else(|_| "[]".to_string())),
     }
@@ -1204,7 +1244,7 @@ fn answer(stream: &mut std::net::TcpStream, state: &std::sync::Mutex<State>) {
         rest,
         left: content_length(&head) as u64,
     };
-    let (store, object, caller) = {
+    let (store, object, caller, root) = {
         let state = state.lock().expect("api state");
         let caller = match &state.accounts {
             Some(accounts) => accounts.caller(&head),
@@ -1221,7 +1261,7 @@ fn answer(stream: &mut std::net::TcpStream, state: &std::sync::Mutex<State>) {
                 .or_else(|| state.accounts.is_none().then(|| token.to_string()))
                 .unwrap_or_default()
         });
-        (state.store.clone(), object, caller)
+        (state.store.clone(), object, caller, state.context.fs.root.clone())
     };
     let path = object.map_or(path, |object| format!("/runs/{object}/outputs"));
     let reply = match (store, caller) {
@@ -1233,12 +1273,21 @@ fn answer(stream: &mut std::net::TcpStream, state: &std::sync::Mutex<State>) {
         (_, Some(caller)) if method == "GET" && path == "/whoami" => {
             store::Reply::new(200, caller.describe().to_string())
         }
-        (Some(store), _) if TeamStore::routes(&path) => {
+        (Some(store), Some(caller)) if TeamStore::routes(&path) => {
             let range = head.lines().find_map(|line| {
                 let (name, value) = line.split_once(':')?;
                 name.eq_ignore_ascii_case("content-range").then(|| value.trim().to_string())
             });
-            let reply = store.handle(&method, &path, range.as_deref(), &mut body);
+            // An admin reads as the controller, and writes as themselves.
+            let person = (!caller.is_alone() && (method == "PUT" || !caller.admin)).then(|| caller.person(&root));
+            let home = match &person {
+                Some(person) if method == "PUT" => make_home(std::path::Path::new(&root), person),
+                _ => Ok(()),
+            };
+            let reply = match home {
+                Ok(()) => store.handle(&method, &path, range.as_deref(), &mut body, person.as_ref()),
+                Err(why) => store::Reply::new(500, why),
+            };
             // A refusal can come before the body is read. Closing on unread
             // bytes resets the connection and the client loses the answer.
             let _ = std::io::copy(&mut (&mut body).take(1 << 20), &mut std::io::sink());
@@ -1365,6 +1414,20 @@ pub fn admit(run: &Run) -> Admission {
     }
     diagnostics.extend(kluge_check::check_admit(&run.spec, &run.view));
     decision_of(diagnostics)
+}
+
+/// `admit`, and what this person may do with the directories.
+fn admit_as(run: &Run, person: Option<&Person>) -> Admission {
+    let mut decision = admit(run);
+    let Some(person) = person.filter(|_| run.fs.existing.is_empty()) else { return decision };
+    // It is made for them.
+    decision
+        .diagnostics
+        .retain(|item| !(item.code == kluge_check::Code::PathMissing && item.message == "into does not exist"));
+    if decision.diagnostics.iter().all(|item| item.severity != kluge_check::Severity::Error) {
+        decision.diagnostics.extend(check_dirs(&run.spec, std::path::Path::new(&run.fs.root), person));
+    }
+    decision_of(decision.diagnostics)
 }
 
 fn decision_of(diagnostics: Vec<kluge_check::Diagnostic>) -> Admission {

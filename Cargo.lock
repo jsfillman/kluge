@@ -125,6 +125,7 @@ name = "kluge-controller"
 version = "0.1.0"
 dependencies = [
  "kluge-check",
+ "libc",
  "rcgen",
  "rustls",
  "rustls-pemfile",

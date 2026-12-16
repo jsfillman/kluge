@@ -661,11 +661,26 @@ pub fn render_workload(spec: &Spec) -> String {
     render_assigned(spec, "kluge", 0)
 }
 
+/// The Unix side of a run's owner. See docs/spec/identity.md "Files".
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Person {
+    pub user: String,
+    pub uid: u32,
+    /// The group new files get: the owner's own, or the run's.
+    pub gid: u32,
+    pub groups: Vec<u32>,
+    pub home: Option<String>,
+    /// The run names groups that can read it.
+    pub shared: bool,
+}
+
 #[derive(Clone, Debug)]
 pub struct Site {
     pub root: Option<String>,
     pub claim: String,
     pub memory: String,
+    /// Who the pod runs as. None is whoever the image says.
+    pub person: Option<Person>,
 }
 
 impl Default for Site {
@@ -674,6 +689,7 @@ impl Default for Site {
             root: None,
             claim: "team".to_string(),
             memory: "16Gi".to_string(),
+            person: None,
         }
     }
 }
@@ -746,11 +762,29 @@ fn pod_template(spec: &Spec, called: &Called, indent: usize, site: &Site) -> Str
     let gpus = spec.on.as_ref().map(|on| on.count).unwrap_or(0);
     let mut body = String::new();
     body.push_str(&format!("{i}restartPolicy: Never\n"));
+    if let Some(person) = &site.person {
+        body.push_str(&format!("{i}securityContext:\n"));
+        body.push_str(&format!("{i2}runAsNonRoot: true\n"));
+        body.push_str(&format!("{i2}runAsUser: {}\n", person.uid));
+        body.push_str(&format!("{i2}runAsGroup: {}\n", person.gid));
+        body.push_str(&format!("{i2}supplementalGroups: {:?}\n", person.groups));
+        body.push_str(&format!("{i2}seccompProfile:\n{i4}type: RuntimeDefault\n"));
+    }
     body.push_str(&format!("{i}containers:\n"));
     body.push_str(&format!("{i}- name: kluge\n"));
     body.push_str(&format!("{i2}image: {image}\n"));
     body.push_str(&format!("{i2}workingDir: {dir}\n"));
+    if site.person.is_some() {
+        body.push_str(&format!("{i2}securityContext:\n"));
+        body.push_str(&format!("{i4}allowPrivilegeEscalation: false\n"));
+        body.push_str(&format!("{i4}capabilities:\n{i6}drop: [\"ALL\"]\n"));
+    }
     body.push_str(&format!("{i2}command:\n"));
+    if let Some(person) = &site.person {
+        let umask = if person.shared { "027" } else { "077" };
+        body.push_str(&format!("{i2}- sh\n{i2}- -c\n"));
+        body.push_str(&format!("{i2}- \"umask {umask}; exec \\\"$@\\\"\"\n{i2}- kluge\n"));
+    }
     if script_launch(spec) {
         for arg in ["bash", "--noprofile", "--norc", "/kluge/launch"] {
             body.push_str(&format!("{i2}- {arg}\n"));
@@ -772,6 +806,17 @@ fn pod_template(spec: &Spec, called: &Called, indent: usize, site: &Site) -> Str
         push_env(&mut body, &i2, &i4, key, value);
     }
     write_allocation_env(&mut body, &i2, &i4, spec, called, gpus);
+    if let Some(person) = &site.person {
+        let home = person.home.as_deref().unwrap_or("/tmp");
+        let run_dir = format!("{home}/.kluge/{}", called.id);
+        for (key, value) in
+            [("HOME", home), ("USER", &person.user), ("LOGNAME", &person.user), ("KLUGE_RUN_DIR", &run_dir)]
+        {
+            if !spec.with.iter().any(|(set, _)| set == key) {
+                push_env(&mut body, &i2, &i4, key, value);
+            }
+        }
+    }
     if let Some(pattern) = output_pattern(spec) {
         let expanded = expand_file(&pattern, called, spec.across);
         let stderr = spec
@@ -930,7 +975,7 @@ wait "${child}"
 "#;
 
 const SRUN: &str = r#"#!/usr/bin/env bash
-dir="${SLURM_SUBMIT_DIR}/.kluge/${SLURM_JOB_ID}"
+dir="${KLUGE_RUN_DIR:-${SLURM_SUBMIT_DIR}/.kluge/${SLURM_JOB_ID}}"
 mkdir -p "${dir}"
 printf '%q ' "$@" > "${dir}/srun.tmp"
 mv "${dir}/srun.tmp" "${dir}/srun"
@@ -938,7 +983,7 @@ mv "${dir}/srun.tmp" "${dir}/srun"
 "#;
 
 const WAIT: &str = r#"#!/usr/bin/env bash
-dir="${SLURM_SUBMIT_DIR}/.kluge/${SLURM_JOB_ID}"
+dir="${KLUGE_RUN_DIR:-${SLURM_SUBMIT_DIR}/.kluge/${SLURM_JOB_ID}}"
 while [ ! -s "${dir}/srun" ]; do
   sleep 1
 done
@@ -1458,6 +1503,8 @@ pub enum Code {
     PathEscape,
     #[serde(rename = "path.missing")]
     PathMissing,
+    #[serde(rename = "path.denied")]
+    PathDenied,
     #[serde(rename = "image.denied")]
     ImageDenied,
     #[serde(rename = "image.pull")]

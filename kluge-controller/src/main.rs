@@ -68,6 +68,12 @@ fn main() {
             "local" => Some(kluge_controller::Accounts::default()),
             other => panic!("auth.provider {other} is not built. Use local, or empty for no accounts"),
         };
+        if state.accounts.is_some() {
+            if let Err(why) = kluge_controller::close_root(std::path::Path::new(&state.context.fs.root)) {
+                // Nobody's home can be made, so every run is refused.
+                eprintln!("{why}");
+            }
+        }
         if let Ok(claim) = std::env::var("KLUGE_TEAM_CLAIM") {
             state.cluster.site.claim = claim;
         }

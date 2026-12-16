@@ -121,6 +121,7 @@ The controller reads that pool from the API's node list and pod list. A node is 
 | `name.syntax` | Name does not match the pattern |
 | `path.escape` | `dir` or `into` leaves the team root |
 | `path.missing` | Resolved directory does not exist |
+| `path.denied` | The caller cannot read `dir` or write `into` |
 | `image.denied` | Image is outside the allowlist or unpinned when pins are required |
 | `image.pull` | The cluster cannot pull the image |
 | `auth.team` | Caller cannot charge this team |

@@ -30,6 +30,17 @@ spec:
         - name: controller
           image: {{ .Values.controller.image | quote }}
           imagePullPolicy: {{ .Values.controller.pullPolicy }}
+          {{- if .Values.auth.provider }}
+          # Root, to make homes and to act as each caller on the team root.
+          # docs/spec/identity.md "Files" says what each capability is for.
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 0
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+              add: ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID"]
+          {{- end }}
           ports:
             - name: http
               containerPort: 8080

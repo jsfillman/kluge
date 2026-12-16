@@ -125,7 +125,7 @@ Applied to the rows below, that rule gives this order from here: E23-T1, E23-T2,
 | [E26-T3](E26-T3.md) | done | E26-T2, E22-T4 | The load window is ST-UI |
 | [E27-T1](E27-T1.md) | done | E24-T16 | Accounts and tokens |
 | [E27-T2](E27-T2.md) | done | E27-T1 | A run has an owner and groups |
-| [E27-T3](E27-T3.md) | later | E27-T2 | A pod runs as its owner |
+| [E27-T3](E27-T3.md) | done | E27-T2 | A pod runs as its owner |
 | [E27-T4](E27-T4.md) | later | E27-T2 | LDAP and AD, GitHub, and Google |
 
 ## Epics

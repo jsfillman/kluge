@@ -39,6 +39,9 @@ spec:
       containers:
         - name: nfs
           image: itsthenetwork/nfs-server-alpine:12
+          # The image exports `insecure`, which takes a client on any port at
+          # its word about its uid. A run cannot open a port below 1024.
+          command: ["sh", "-c", "sed -i s/insecure/secure/ /etc/exports && exec /usr/bin/nfsd.sh"]
           securityContext:
             privileged: true
           env:

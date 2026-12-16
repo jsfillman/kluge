@@ -1,7 +1,8 @@
 //! The team root, offered over the storage protocol. There is one copy of
 //! the tree, and it is the one the runs mount.
 //! See docs/spec/storage.md "The team root as the store".
-use kluge_check::{decode_path, FileMeta, ObjectMeta};
+use crate::person::{as_controller, as_person};
+use kluge_check::{decode_path, FileMeta, ObjectMeta, Person};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::File;
@@ -97,8 +98,11 @@ impl TeamStore {
         let _ = std::fs::write(runs.join(name), record);
     }
 
-    pub fn handle(&self, method: &str, target: &str, range: Option<&str>, body: &mut dyn Read) -> Reply {
-        self.answer(method, target, range, body)
+    /// Answer as this person, so that the filesystem says what they may
+    /// have. None is the controller itself.
+    pub fn handle(&self, method: &str, target: &str, range: Option<&str>, body: &mut dyn Read, who: Option<&Person>) -> Reply {
+        as_person(who, || self.answer(method, target, range, body))
+            .unwrap_or_else(|why| Err((500, why)))
             .unwrap_or_else(|(status, why)| Reply::new(status, why))
     }
 
@@ -183,7 +187,7 @@ impl TeamStore {
     }
 
     fn run(&self, name: &str) -> Option<Trees> {
-        let text = std::fs::read_to_string(self.root.join(OWN).join("runs").join(name)).ok()?;
+        let text = as_controller(|| std::fs::read_to_string(self.root.join(OWN).join("runs").join(name))).ok()?;
         let value: serde_json::Value = serde_json::from_str(&text).ok()?;
         let tree = |key: &str| -> Vec<PathBuf> {
             let Some(path) = value[key].as_str() else { return Vec::new() };
@@ -197,9 +201,12 @@ impl TeamStore {
 
     fn trees(&self) -> Trees {
         let mut all = Trees::default();
-        let Ok(entries) = std::fs::read_dir(self.root.join(OWN).join("runs")) else { return all };
-        for entry in entries.flatten() {
-            if let Some(trees) = entry.file_name().to_str().and_then(|name| self.run(name)) {
+        let names: Vec<_> = as_controller(|| {
+            let entries = std::fs::read_dir(self.root.join(OWN).join("runs"));
+            entries.into_iter().flatten().flatten().map(|entry| entry.file_name()).collect()
+        });
+        for name in names {
+            if let Some(trees) = name.to_str().and_then(|name| self.run(name)) {
                 all.dirs.extend(trees.dirs);
                 all.intos.extend(trees.intos);
             }
@@ -208,7 +215,7 @@ impl TeamStore {
     }
 
     fn puts(&self) -> BTreeSet<String> {
-        let text = std::fs::read_to_string(self.root.join(OWN).join("puts")).unwrap_or_default();
+        let text = as_controller(|| std::fs::read_to_string(self.root.join(OWN).join("puts"))).unwrap_or_default();
         text.lines().map(str::to_string).collect()
     }
 
@@ -248,7 +255,8 @@ impl TeamStore {
         let Some(rel) = path.strip_prefix(&self.root).ok().and_then(|rel| rel.to_str()).map(str::to_string) else {
             return;
         };
-        if !meta.is_file() {
+        // One the caller cannot open is not theirs to know of.
+        if !meta.is_file() || File::open(&path).is_err() {
             return;
         }
         let object = meta.len() > self.spill || trees.intos.iter().any(|into| path.starts_with(into));
@@ -308,7 +316,12 @@ impl TeamStore {
         }
     }
 
+    /// Chunks wait in the controller's own directory, so this is its work.
     fn put_chunk(&self, digest: &str, range: Option<&str>, body: &mut dyn Read) -> Result<Reply, Refused> {
+        as_controller(|| self.keep_chunk(digest, range, body))
+    }
+
+    fn keep_chunk(&self, digest: &str, range: Option<&str>, body: &mut dyn Read) -> Result<Reply, Refused> {
         let done = self.chunk(digest)?;
         std::fs::create_dir_all(done.parent().expect("chunks")).map_err(bad)?;
         let part = match range {
@@ -342,31 +355,33 @@ impl TeamStore {
         Ok(Reply::new(200, ""))
     }
 
-    /// A file whose bytes are this chunk now.
-    fn find_chunk(&self, digest: &str) -> Option<PathBuf> {
+    /// A file whose bytes are this chunk now, opened. One that waits was put
+    /// by someone who had the bytes. Any other the caller has to be able to
+    /// open.
+    fn find_chunk(&self, digest: &str) -> Option<File> {
         let is_it = |path: &PathBuf| {
             File::open(path).and_then(|mut file| hash(&mut file)).is_ok_and(|found| found == digest)
         };
         let waiting = self.chunk(digest).ok()?;
-        if waiting.is_file() {
-            return Some(waiting);
+        if let Ok(file) = as_controller(|| File::open(&waiting)) {
+            return Some(file);
         }
         let known = |store: &Self| -> Vec<PathBuf> {
             let memo = store.memo.lock().expect("memo");
             memo.iter().filter(|(_, (_, _, found))| found == digest).map(|(path, _)| path.clone()).collect()
         };
         if let Some(path) = known(self).into_iter().find(is_it) {
-            return Some(path);
+            return File::open(path).ok();
         }
         // After a restart nothing is remembered until a list is read.
         self.walk().into_iter().filter(|file| !file.object).find_map(|file| {
-            (self.digest(&file).ok()? == digest && is_it(&file.path)).then_some(file.path)
+            (self.digest(&file).ok()? == digest && is_it(&file.path)).then(|| File::open(&file.path).ok())?
         })
     }
 
     fn get_chunk(&self, digest: &str) -> Result<Reply, Refused> {
         self.chunk(digest).map_err(|_| absent())?;
-        let file = File::open(self.find_chunk(digest).ok_or_else(absent)?).map_err(bad)?;
+        let file = self.find_chunk(digest).ok_or_else(absent)?;
         let size = file.metadata().map_err(bad)?.len();
         Ok(Reply { status: 200, headers: Vec::new(), body: Body::File(file, size) })
     }
@@ -377,10 +392,9 @@ impl TeamStore {
         let digest = record["digest"].as_str().unwrap_or("");
         let mode = u32::from_str_radix(record["mode"].as_str().unwrap_or("644"), 8).map_err(|_| bad("mode"))? & 0o777;
         let waiting = self.chunk(digest)?;
-        let from = self.find_chunk(digest).ok_or_else(|| bad("no such chunk"))?;
-        let mut from = File::open(from).map_err(bad)?;
+        let mut from = self.find_chunk(digest).ok_or_else(|| bad("no such chunk"))?;
         self.write(rel, &path, Some(mode), &mut from)?;
-        let _ = std::fs::remove_file(waiting);
+        let _ = as_controller(|| std::fs::remove_file(waiting));
         Ok(Reply::new(200, ""))
     }
 
@@ -394,7 +408,21 @@ impl TeamStore {
     fn write(&self, rel: &str, path: &Path, mode: Option<u32>, from: &mut dyn Read) -> Result<(), Refused> {
         use std::os::unix::fs::PermissionsExt;
         let dir = path.parent().expect("a parent");
-        std::fs::create_dir_all(dir).map_err(bad)?;
+        let refused = |err: std::io::Error| {
+            let status = if err.kind() == std::io::ErrorKind::PermissionDenied { 403 } else { 400 };
+            (status, format!("{rel}: {err}"))
+        };
+        let owned = crate::person::is_acting();
+        std::os::unix::fs::DirBuilderExt::mode(std::fs::DirBuilder::new().recursive(true), if owned { 0o700 } else { 0o777 })
+            .create(dir)
+            .map_err(refused)?;
+        // Closed to others, or to all but the group where the directory is shared.
+        let mode = if owned {
+            let shared = std::fs::metadata(dir).is_ok_and(|meta| meta.permissions().mode() & 0o2050 == 0o2050);
+            Some(mode.unwrap_or(0o644) & if shared { 0o750 } else { 0o700 })
+        } else {
+            mode
+        };
         let part = dir.join(format!(".kluge-put-{}", self.next.fetch_add(1, Ordering::SeqCst)));
         let written = copy_to(&part, from)
             .and_then(|_| match mode {
@@ -404,8 +432,13 @@ impl TeamStore {
             .and_then(|_| std::fs::rename(&part, path));
         if let Err(err) = written {
             let _ = std::fs::remove_file(&part);
-            return Err(bad(format!("{rel}: {err}")));
+            return Err(refused(err));
         }
+        as_controller(|| self.offer(rel))
+    }
+
+    /// Keep the name of a file that came in through the API.
+    fn offer(&self, rel: &str) -> Result<(), Refused> {
         let _one = self.writing.lock().expect("writing");
         if !self.puts().contains(rel) {
             let own = self.root.join(OWN);

@@ -62,13 +62,30 @@ A group is made by naming it, and its name has the form of a user name. A new to
 
 ## Files
 
-Not built. E27-T3.
+Every run mounts the team root, so who may read a file is the filesystem's rule. The API asks the same filesystem and has no list of its own. This section holds when a provider is set.
 
-The API's checks do not hold inside a pod. Every run mounts the team root, so until this is built any run can read and write any other run's files. Privacy has to be the filesystem's:
+**Ids.** Each user has a uid, from 20001 up, and a group of their own with the same number. Each group has a gid, from 30001 up. The controller gives them on its next poll and keeps them in `kluge-accounts`. An id is never given twice: a removed user keeps their uid, so nobody new can own their files, and adding the same name again gives it back. Two or more groups named on one run get a gid of their own, because a file has one group. A member of any of them carries it. NFS without Kerberos sends at most 16 groups, so a user in more than that may be refused by such a server.
 
-- Each user has a uid and each group a gid, given by the controller, or by LDAP when that is the provider. A pod runs as its owner's uid, and not as root.
-- A private run's files are readable by that uid alone. A shared run's files belong to a gid for its groups. Two or more groups on one run get a gid of their own, which the members of each of them carry, because a file has one group.
-- An image that only works as root does not work under this rule. Slurm has the same rule.
+**The pod.**
+
+- It runs as its owner's uid and not as root, with no capabilities, no way to gain any, and the runtime's default seccomp profile. An image that only works as root does not work. Slurm has the same rule.
+- Its group is the owner's own, or the gid of the run's groups when it names some. It also carries every gid the owner is entitled to.
+- Its umask is 077, or 027 for a run with groups. A container has no setting for that, so the command is started by `sh -c 'umask 077; exec "$@"'`, a one-line `run` included. The image needs `sh`.
+- `HOME`, `USER`, and `LOGNAME` are the owner's, unless `with` sets them.
+- The files that `srun` and the waiting pods meet over are in `{home}/.kluge/{number}`, which only the owner can write. They are run as commands, so they cannot be in a shared `dir`.
+- A run that belongs to nobody has uid 65534 and no home.
+
+**Home.** `{team.root}/home/<user>` is made the first time the user submits a run or writes a file. It belongs to the user with mode 711: others can pass through to something shared inside it and cannot list it. A run with no `dir` works in its owner's home.
+
+**`into`.** It is made when it does not exist, for the owner alone. For a run with groups it is readable by the run's gid, and what is made in it takes that group. The directories above it that the owner owns are opened to passing through, and not to listing.
+
+**Checks.** The caller can read `dir`, and can write `into` or the place it would be made. Otherwise the code is `path.denied`.
+
+**The controller.** It runs as root with five capabilities: `CHOWN`, `DAC_OVERRIDE`, and `FOWNER` to make homes, and `SETUID` and `SETGID` to act as a caller. Whatever it does with a user's path, listing, reading, writing, or making `into`, it does with that user's uid and groups set on the thread, so the kernel and the file server decide. It never does it as root, where a link swapped in at the right moment would lead it to somebody else's file. An admin reads as root and writes as themselves. A file written through the API is readable by its owner alone, or by the group when its directory was shared.
+
+**The team root.** A user who can write the team root could rename `home`. When others can write it, the controller sets its sticky bit, as `/tmp` has. `home` and `.kluge-cache` belong to root, and `.kluge-cache` is closed to everyone else. A server that maps root to nobody cannot be used this way, and the controller says so when it starts.
+
+**What this does not cover.** A file server that believes whatever uid a client states must not be reachable from a pod. An NFS export has to refuse clients on ports above 1023, the `secure` option, because a run cannot use a lower one. Files made before accounts were turned on keep the modes they had.
 
 ## Providers that come later
 
