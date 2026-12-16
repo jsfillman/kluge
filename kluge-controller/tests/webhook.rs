@@ -66,6 +66,7 @@ fn webhook_state() -> std::sync::Arc<std::sync::Mutex<State>> {
         cluster: kluge_controller::MemoryCluster::default(),
         apiserver: None,
         store: None,
+        accounts: None,
     }))
 }
 

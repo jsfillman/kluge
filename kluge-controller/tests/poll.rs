@@ -28,6 +28,7 @@ fn state() -> State {
         cluster: kluge_controller::MemoryCluster::default(),
         apiserver: None,
         store: None,
+        accounts: None,
     }
 }
 

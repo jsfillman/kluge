@@ -40,7 +40,8 @@ The work through E22 was done with no cluster and no display. These were decided
 - **The load window is ST-UI.** The owner asked for it on 2026-12-14, in place of a web view of `kluge load --page`. ST-UI is the owner's private Skia widget kit. The window is a separate Cargo workspace that depends on it by path, so this public repository holds none of its source and still builds without it. The status item stays Swift, because ST-UI does not draw into the menu bar. See [desktop](desktop.md) "ST-UI".
 - **The mount is macFUSE, for now.** The owner approved it. It is the last ticket in the order, read-only, and a File Provider extension can replace it later.
 - **A run with no `on` is refused.** The controller answers `pool.shape`. The owner chose that over a CPU-only run on the reserved pool.
-- **No authentication on the Kluge API yet.** It is reached by port-forward. This is a known gap with a ticket, not a decision that it is acceptable in production.
+- **Accounts are local to the controller for now.** The owner chose that on 2026-12-15 over Kubernetes users, with AD/LDAP, Google, and GitHub to follow. Tokens and not passwords, so there is little to get wrong. See [identity](identity.md).
+- **A run is private, or shared with groups named on it.** The owner chose that on 2026-12-15. It has to be the filesystem's rule and not only the API's, so a pod will run as its owner.
 
 ## Language
 

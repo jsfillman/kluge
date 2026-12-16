@@ -26,6 +26,7 @@ fn apply_pool_replaces_an_empty_list() {
         cluster: kluge_controller::MemoryCluster::default(),
         apiserver: None,
         store: None,
+        accounts: None,
     };
     let nodes = r#"{
       "items": [{

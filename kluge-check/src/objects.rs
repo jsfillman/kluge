@@ -77,10 +77,10 @@ impl ObjectClient {
     /// Copy one object into `out` as it arrives. A checkpoint does not fit
     /// in memory twice.
     pub fn copy_object(&self, key: &str, out: &mut dyn Write) -> Result<u64, String> {
-        let host = self.base.trim_start_matches("http://");
+        let (host, auth) = crate::endpoint(&self.base);
         let mut stream = std::net::TcpStream::connect(host).map_err(|err| err.to_string())?;
         let request = format!(
-            "GET /objects/{} HTTP/1.1\r\nHost: {host}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            "GET /objects/{} HTTP/1.1\r\nHost: {host}\r\n{auth}Content-Length: 0\r\nConnection: close\r\n\r\n",
             encode_path(key)
         );
         stream.write_all(request.as_bytes()).map_err(|err| err.to_string())?;
@@ -224,10 +224,10 @@ fn exchange_body(
     path: &str,
     body: &[u8],
 ) -> Result<(u16, Vec<(String, String)>, Vec<u8>), String> {
-    let host = base.trim_start_matches("http://");
+    let (host, auth) = crate::endpoint(base);
     let mut stream = std::net::TcpStream::connect(host).map_err(|err| err.to_string())?;
     let request = format!(
-        "{method} {path} HTTP/1.1\r\nHost: {host}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        "{method} {path} HTTP/1.1\r\nHost: {host}\r\n{auth}Content-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
     );
     stream

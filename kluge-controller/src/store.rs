@@ -35,7 +35,7 @@ pub struct Reply {
 }
 
 impl Reply {
-    fn new(status: u16, body: impl Into<Vec<u8>>) -> Self {
+    pub(crate) fn new(status: u16, body: impl Into<Vec<u8>>) -> Self {
         Reply { status, headers: Vec::new(), body: Body::Bytes(body.into()) }
     }
 }

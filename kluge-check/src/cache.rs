@@ -331,10 +331,10 @@ fn exchange(
     extra: &[String],
     body: &[u8],
 ) -> Result<(u16, Vec<u8>), String> {
-    let host = base.trim_start_matches("http://");
+    let (host, auth) = crate::endpoint(base);
     let mut stream = std::net::TcpStream::connect(host).map_err(|err| err.to_string())?;
     let mut request = format!(
-        "{method} {path} HTTP/1.1\r\nHost: {host}\r\nContent-Length: {}\r\nConnection: close\r\n",
+        "{method} {path} HTTP/1.1\r\nHost: {host}\r\n{auth}Content-Length: {}\r\nConnection: close\r\n",
         body.len()
     );
     for header in extra {

@@ -38,6 +38,8 @@ spec:
           env:
             - name: KLUGE_APISERVER
               value: "127.0.0.1:8001"
+            - name: KLUGE_AUTH_PROVIDER
+              value: {{ .Values.auth.provider | quote }}
             - name: KLUGE_POOL_GPU
               value: {{ .Values.pool.gpu | quote }}
             - name: KLUGE_TEAM_ROOT

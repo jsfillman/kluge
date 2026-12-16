@@ -550,6 +550,16 @@ pub fn check_pool(spec: &Spec, nodes: &[NodeFact], quota: u32) -> Vec<Diagnostic
     Vec::new()
 }
 
+/// An API address as the host to connect to and the header that says who
+/// is calling. The address is `HOST` or `TOKEN@HOST`.
+pub fn endpoint(base: &str) -> (&str, String) {
+    let base = base.trim_start_matches("http://");
+    match base.split_once('@') {
+        Some((token, host)) => (host, format!("Authorization: Bearer {token}\r\n")),
+        None => (base, String::new()),
+    }
+}
+
 pub fn pending_reason(workload: &str, pods: &str) -> Option<String> {
     let workload: serde_json::Value = serde_json::from_str(workload).ok()?;
     let pods: serde_json::Value =

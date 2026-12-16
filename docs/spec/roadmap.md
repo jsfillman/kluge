@@ -51,5 +51,5 @@ The board's later epics are the plan for this document. E17 is the rest of the f
 - A run record that can refuse to treat a machine failure as a result. The first build's `Run` is the place that record would attach.
 - Arrays and job dependencies in the `#SBATCH` reader.
 - An agent-facing API beyond `--json` on the commands, once the commands have stopped changing.
-- Caller identity on the Kluge API, and a TLS client in the controller in place of the proxy sidecar.
+- AD/LDAP, GitHub, and Google as [identity](identity.md) providers, TLS on the Kluge API, and a TLS client in the controller in place of the proxy sidecar.
 - A File Provider extension in place of macFUSE, and a writable mount.

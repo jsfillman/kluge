@@ -136,6 +136,7 @@ The controller binary serves this API. Researchers do not get a kubeconfig.
 | `GET` | `/runs/<name>/logs` | | the log text |
 | `GET` | `/runs/<name>/explain` | | one diagnostic as JSON |
 | `GET` | `/runs/<name>/attach` | | the pod to attach to |
+| `GET` | `/whoami` | | `{"user":"<name>"}` |
 | `GET` | `/pool` | | a JSON array of machines: `kind`, `gpus`, `count` |
 | `DELETE` | `/runs/<name>` | | the run, as `train #42`. This is cancel |
 | `POST` | `/admit` | an AdmissionReview of a `Run` | an AdmissionReview. A refusal's `status.message` is `{code} {command}` |
@@ -148,13 +149,13 @@ A `Run` object's `spec.text` is the sentence. The CRD has no other spec fields, 
 
 `kluge` uses this API when it has an address. The address is `KLUGE_API`, or else the single line in `~/.kluge/api`. The file exists so a program that does not inherit a shell environment, such as the Mac app, finds the same cluster. With no address, `kluge run` prints the sentence and does not submit. The other verbs say they need a cluster. `--dry-run`, `--json`, `--strict`, and `--fix` are read wherever they appear on the line, with or without an address. With an address, `kluge run` posts the resolved spec to `/check` before it posts it to `/runs`. It sends the spec and not the sentence, because the sentence does not carry a script block.
 
-The API has no caller authentication yet. Reach it through `kubectl port-forward` or a private network. Caller identity is E25-T3.
+A caller proves who they are with a token. See [identity](identity.md). The API is plain HTTP, so reach it through `kubectl port-forward` or a private network.
 
 `sync` turns each admitted `Run` into the rendered YAML and asks a `Cluster` to create it. Tests use the in-memory `Cluster`. `KLUGE_APISERVER` selects the HTTP `Cluster`, which POSTs each document to the Kubernetes API. The tests do not start an apiserver; they record the request.
 
 The same address is polled. Each poll GETs `/api/v1/nodes`, `/api/v1/pods`, and `/apis/kluge.dev/v1/namespaces/kluge/runs`. The node and pod lists replace the pool through `nodes_from`. Each Run's `spec.text` is admitted and synced once. When `KLUGE_APISERVER` is set, that sync also posts the rendered documents and stores the run name. A second poll does not post again. A recorded server is enough for the test. That poll does not close the one-real-GPU ticket.
 
-The webhook listens on HTTPS port 8443. The controller mints a CA and a certificate whose names are `kluge-controller.kluge.svc` and `localhost`. The CA PEM, base64-encoded with no newlines, is `webhook.caBundle`. `POST /admit` on that listener is the same admission function as the plain HTTP route. The process prints the bundle, then the listen address. No cluster is required for that test.
+The webhook listens on HTTPS port 8443. The controller mints a CA and a certificate whose names are `kluge-controller.kluge.svc` and `localhost`. The CA PEM, base64-encoded with no newlines, is `webhook.caBundle`. `POST /admit` on that listener is the same admission function as the plain HTTP route. That listener answers nothing else. The process prints the bundle, then the listen address. No cluster is required for that test.
 
 Ctrl-C during `logs` stops the stream and does not call cancel. `kluge completion install` writes `~/.kluge/completion.bash`, `~/.kluge/completion.zsh`, and `~/.kluge/completion.fish`.
 
@@ -166,7 +167,7 @@ Everything above this heading can be tested against a recorded server. This sect
 
 **Reading a response.** The client reads the status line. A status of 400 or above is an error that carries the response body. A `Transfer-Encoding: chunked` body is decoded before it is parsed. A create is `POST` with `Content-Type: application/yaml`. An error from the API server is kept on the run as its explain line. It is not dropped.
 
-**What the service account may do.** Cluster-wide: list nodes and pods. In the `kluge` namespace: get, list, and watch `runs`; create, get, list, and delete `jobs`, `jobsets`, and `configmaps`; get and list `pods` and `pods/log`; get and list Kueue `workloads`. On the one `ValidatingWebhookConfiguration` named `kluge-runs`: get and patch. Nothing else.
+**What the service account may do.** Cluster-wide: list nodes and pods. In the `kluge` namespace: get, list, and watch `runs`; create, get, list, and delete `jobs`, `jobsets`, and `configmaps`; get and list `pods` and `pods/log`; get and list Kueue `workloads`. On the one `ValidatingWebhookConfiguration` named `kluge-runs`: get and patch. On the one Secret named `kluge-accounts`: get and patch. Nothing else.
 
 **The webhook.** The webhook's `clientConfig.service.port` is 8443. On start the controller patches its CA bundle into `kluge-runs`. Until that patch lands, `failurePolicy: Fail` refuses every `Run`. `webhook.caBundle` in the chart stays empty unless an admin pins one. When it is empty the chart renders no `caBundle` field, so an upgrade of the chart does not erase the one the controller patched.
 
@@ -199,7 +200,7 @@ A lab that later wants one pool shrinks the Slinky maximum and untaints machines
 
 ## Auth
 
-The CLI talks to the Kluge API as the researcher. It does not ship a kubeconfig that can create arbitrary Pods. The controller is the only writer of Jobs in the namespace. `team` on the spec is checked against the researcher's memberships. `dir` and `into` stay inside that team's root.
+The CLI talks to the Kluge API as the researcher. It does not ship a kubeconfig that can create arbitrary Pods. The controller is the only writer of Jobs in the namespace. `team` on the spec is checked against the researcher's memberships. `dir` and `into` stay inside that team's root. Accounts, tokens, and who may read a run are in [identity](identity.md).
 
 ## What the admin can set
 
@@ -211,6 +212,7 @@ The CLI talks to the Kluge API as the researcher. It does not ship a kubeconfig 
 | `team.names` | Teams a run may name with `team`. Empty means any |
 | `team.maxGpus` | Quota ceiling |
 | `team.memory` | Memory limit of a run that names none. Default `16Gi` |
+| `auth.provider` | `local`, the default, or empty for an API that asks nobody who they are. See [identity](identity.md) |
 | `team.claim` | Name of the PersistentVolumeClaim mounted at `team.root`. Default `team` |
 | `controller.image` | Controller image. Default `kluge-controller:latest` |
 | `controller.pullPolicy` | Default `IfNotPresent` |

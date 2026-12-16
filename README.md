@@ -18,7 +18,7 @@ This repository still contains the early sketches (container builds, static mani
 
 ## Where it stands
 
-The grammar, the checks, the Job rendering, the queue policy, and the storage protocol are implemented and tested as pure functions: `cargo test --workspace`. The controller and the chart also run on a real API server: a [local cluster](docs/spec/local.md) of three nodes with real Kueue and JobSet, where the GPUs are simulated. Submit, queueing, status, logs, cancel, and an `#SBATCH` file across two machines are proven there in [docs/proofs/E24-T9.md](docs/proofs/E24-T9.md). No run has yet seen a real GPU. That is E8-T3 and it needs a GPU node. The [Mac app](docs/spec/desktop.md) is a menu-bar item and a load window over the same commands. `kluge files`, `kluge fetch`, and `kluge mount` move files between the laptop and the cluster's [team root](docs/spec/storage.md). The API does not know its caller yet, so it is reached by port-forward and is not exposed.
+The grammar, the checks, the Job rendering, the queue policy, and the storage protocol are implemented and tested as pure functions: `cargo test --workspace`. The controller and the chart also run on a real API server: a [local cluster](docs/spec/local.md) of three nodes with real Kueue and JobSet, where the GPUs are simulated. Submit, queueing, status, logs, cancel, and an `#SBATCH` file across two machines are proven there in [docs/proofs/E24-T9.md](docs/proofs/E24-T9.md). No run has yet seen a real GPU. That is E8-T3 and it needs a GPU node. The [Mac app](docs/spec/desktop.md) is a menu-bar item and a load window over the same commands. `kluge files`, `kluge fetch`, and `kluge mount` move files between the laptop and the cluster's [team root](docs/spec/storage.md). The API asks for a [token](docs/spec/identity.md). It is plain HTTP and is reached by port-forward. A run is not yet private: any run can read the whole team root.
 
 On a Mac with Docker Desktop's Kubernetes:
 
@@ -26,6 +26,13 @@ On a Mac with Docker Desktop's Kubernetes:
 deploy/local/up.sh        # the reserved pool, simulated GPUs, JobSet, Kueue
 deploy/local/image.sh     # build the controller image and load it into the nodes
 deploy/local/install.sh   # the chart and the team volume
+```
+
+Then make yourself a user and sign in:
+
+```bash
+kubectl --context docker-desktop -n kluge exec deploy/kluge-controller -c controller -- kluge-controller user add ada
+kluge login               # paste the token
 ```
 
 ## For researchers

@@ -2,6 +2,17 @@ use kluge_check::{lex, resolve, AdmitView, FsView};
 use kluge_controller::{mint_webhook, open_on, open_tls, Run};
 
 fn main() {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    if words.first().map(String::as_str) == Some("user") {
+        let base = std::env::var("KLUGE_APISERVER").unwrap_or_else(|_| "127.0.0.1:8001".to_string());
+        let (code, text) = kluge_controller::user_command(&base, &words[1..]);
+        if code == 0 {
+            print!("{text}");
+        } else {
+            eprint!("{text}");
+        }
+        std::process::exit(code);
+    }
     let bind = std::env::var("KLUGE_LISTEN").unwrap_or_else(|_| "0.0.0.0:8080".to_string());
     let root = std::env::var("KLUGE_TEAM_ROOT").unwrap_or_else(|_| "/".to_string());
     let wall = std::env::var("KLUGE_TEAM_MAX_WALL").unwrap_or_else(|_| "8h".to_string());
@@ -51,6 +62,12 @@ fn main() {
     let handle = open_on(&bind, context).expect("listen");
     {
         let mut state = handle.state.lock().expect("state");
+        // A name this binary does not know must not leave the API open.
+        state.accounts = match std::env::var("KLUGE_AUTH_PROVIDER").unwrap_or_default().as_str() {
+            "" => None,
+            "local" => Some(kluge_controller::Accounts::default()),
+            other => panic!("auth.provider {other} is not built. Use local, or empty for no accounts"),
+        };
         if let Ok(claim) = std::env::var("KLUGE_TEAM_CLAIM") {
             state.cluster.site.claim = claim;
         }

@@ -339,6 +339,65 @@ pub fn api_address(env: Option<String>, home: Option<&std::path::Path>) -> Optio
     }
 }
 
+/// The address with the caller's token in front, `TOKEN@HOST`, which is how
+/// every client here takes it. `KLUGE_TOKEN`, or else `~/.kluge/token`.
+pub fn signed_in(api: &str, env: Option<String>, home: Option<&std::path::Path>) -> String {
+    let token = env
+        .filter(|value| !value.trim().is_empty())
+        .or_else(|| std::fs::read_to_string(home?.join(".kluge/token")).ok())
+        .map(|text| text.trim().to_string())
+        .filter(|token| plain_token(token));
+    match token {
+        Some(token) => format!("{token}@{}", api.trim_start_matches("http://")),
+        None => api.to_string(),
+    }
+}
+
+/// A token goes into a header, so nothing that could end the line.
+fn plain_token(token: &str) -> bool {
+    !token.is_empty() && token.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// `kluge login`: keep a token, once the API says whose it is.
+pub fn login(api: Option<&str>, home: &std::path::Path, input: &str) -> (i32, String) {
+    let Some(api) = api else {
+        return (1, "login needs a cluster".to_string());
+    };
+    let token = input.trim();
+    if !plain_token(token) {
+        return (1, "that is not a token. An admin makes one with `kluge-controller user add`".to_string());
+    }
+    let user = match api_text(&signed_in(api, Some(token.to_string()), None), "GET", "/whoami", "") {
+        (0, body) => serde_json::from_str::<serde_json::Value>(&body)
+            .ok()
+            .and_then(|value| value["user"].as_str().map(str::to_string)),
+        (_, why) if why.starts_with("401") => return (1, "the cluster does not know that token".to_string()),
+        other => return other,
+    };
+    let Some(user) = user else {
+        return (1, "the cluster did not say who that is".to_string());
+    };
+    match keep_token(home, token) {
+        Ok(()) => (0, format!("signed in as {user}")),
+        Err(err) => (1, err.to_string()),
+    }
+}
+
+/// Written beside the old one and renamed, so it is never open to others.
+fn keep_token(home: &std::path::Path, token: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let dir = home.join(".kluge");
+    std::fs::create_dir_all(&dir)?;
+    let part = dir.join("token.part");
+    let _ = std::fs::remove_file(&part);
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    writeln!(options.open(&part)?, "{token}")?;
+    std::fs::rename(part, dir.join("token"))
+}
+
 struct Flags {
     dry_run: bool,
     json: bool,
@@ -944,10 +1003,10 @@ fn api_text(base: &str, method: &str, path: &str, body: &str) -> (i32, String) {
 
 fn api_call(base: &str, method: &str, path: &str, body: &str) -> Result<(u16, String), String> {
     use std::io::{Read, Write};
-    let host = base.trim_start_matches("http://");
+    let (host, auth) = kluge_check::endpoint(base);
     let mut stream = std::net::TcpStream::connect(host).map_err(|err| err.to_string())?;
     let request = format!(
-        "{method} {path} HTTP/1.1\r\nHost: {host}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "{method} {path} HTTP/1.1\r\nHost: {host}\r\n{auth}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
     stream

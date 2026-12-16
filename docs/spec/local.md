@@ -79,7 +79,7 @@ controller:
 
 `team.memory` is small because the VM has 12 GB. A sentence that names no memory would otherwise ask for 16Gi and never schedule.
 
-The researcher's address is a port-forward: `kubectl.docker --context docker-desktop -n kluge port-forward svc/kluge-controller 8080:8080`, then `KLUGE_API=127.0.0.1:8080`.
+The researcher's address is a port-forward: `kubectl.docker --context docker-desktop -n kluge port-forward svc/kluge-controller 8080:8080`, then `KLUGE_API=127.0.0.1:8080`. The API asks for a token: `kubectl.docker --context docker-desktop -n kluge exec deploy/kluge-controller -c controller -- kluge-controller user add NAME` prints one, and `kluge login` keeps it. See [identity](identity.md).
 
 A new NFSv4 server holds every write for 90 seconds, in case the clients of an earlier server come back for their locks. A new install has none, and a run started in that window shows `running` and prints nothing. `install.sh` ends the wait once the server is up.
 
@@ -114,5 +114,5 @@ Today they are Kueue v0.13.10 and JobSet v0.8.2. The proof for E23-T1 records ho
 | The webhook refuses a bad `Run` | RDMA, or any device plugin |
 | Kueue admits, and holds a job that does not fit | Wall-clock behaviour of a week-long job |
 | A Job and a two-machine JobSet reach `Succeeded` | Image pulls from a private registry |
-| `status`, `logs`, `cancel`, `explain` on live objects | Researcher credentials. The API is reached by port-forward |
+| `status`, `logs`, `cancel`, `explain` on live objects | Privacy between people. Until E27-T3 every run can read every file on the team volume |
 | The rank, the hosts file, and `srun` across two pods | Slinky beside Kluge, or a production filesystem |

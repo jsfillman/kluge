@@ -4,7 +4,7 @@ Do the current ticket and stop. [AGENTS.md](../../AGENTS.md) is the process. The
 
 The current ticket is the first row that is `open` and whose dependencies are all `done`. `blocked-on-cluster` and `later` rows are never current. The statuses are defined in AGENTS.md.
 
-Applied to the rows below, that rule gives this order from here: E23-T1, E23-T2, E24-T1, E24-T2, E24-T10, E24-T3, E24-T11, E24-T4, E24-T12, E24-T5, E24-T13, E24-T15, E24-T6, E24-T7, E25-T5, E24-T8, E25-T1, E25-T2, E25-T6, E24-T17, E24-T9, E26-T1, E26-T2, E22-T4, E26-T3, E10-T3, E22-T3, E23-T3, E19-T9, E19-T7. E10-T3 and E19-T7 sit high on the board and wait on later rows. The reasoning is in [roadmap.md](../spec/roadmap.md) "The live build".
+Applied to the rows below, that rule gives this order from here: E23-T1, E23-T2, E24-T1, E24-T2, E24-T10, E24-T3, E24-T11, E24-T4, E24-T12, E24-T5, E24-T13, E24-T15, E24-T6, E24-T7, E25-T5, E24-T8, E25-T1, E25-T2, E25-T6, E24-T17, E24-T9, E26-T1, E26-T2, E22-T4, E26-T3, E10-T3, E22-T3, E23-T3, E19-T9, E19-T7, E25-T4, E24-T16, E27-T1. E10-T3 and E19-T7 sit high on the board and wait on later rows. The reasoning is in [roadmap.md](../spec/roadmap.md) "The live build".
 
 | Id | Status | Depends | Title |
 | --- | --- | --- | --- |
@@ -119,10 +119,14 @@ Applied to the rows below, that rule gives this order from here: E23-T1, E23-T2,
 | [E25-T2](E25-T2.md) | done | E25-T1, E24-T2 | `--fix` asks the pool |
 | [E25-T4](E25-T4.md) | done | E25-T2 | A typed command takes arguments |
 | [E25-T6](E25-T6.md) | done | E25-T2 | The binary reads the Klugefile |
-| [E25-T3](E25-T3.md) | later | E24-T9 | Caller identity |
+| [E25-T3](E25-T3.md) | later | E27-T2 | Caller identity. Built as E27 |
 | [E26-T1](E26-T1.md) | done | E24-T9, E14-T2 | The app bundle |
 | [E26-T2](E26-T2.md) | done | E26-T1, E25-T1 | Menu and load from the live API |
 | [E26-T3](E26-T3.md) | done | E26-T2, E22-T4 | The load window is ST-UI |
+| [E27-T1](E27-T1.md) | done | E24-T16 | Accounts and tokens |
+| [E27-T2](E27-T2.md) | later | E27-T1 | A run has an owner and groups |
+| [E27-T3](E27-T3.md) | later | E27-T2 | A pod runs as its owner |
+| [E27-T4](E27-T4.md) | later | E27-T2 | LDAP and AD, GitHub, and Google |
 
 ## Epics
 
@@ -155,3 +159,4 @@ Applied to the rows below, that rule gives this order from here: E23-T1, E23-T2,
 | [E24 The live path](epics/E24.md) | E24-T1 … E24-T16 | The local cluster is up. E8-T3 stays blocked on a real GPU |
 | [E25 The binary by itself](epics/E25.md) | E25-T1 … E25-T3 | Before E24-T9. E25-T3 is `later` |
 | [E26 Mac app](epics/E26.md) | E26-T1 … E26-T3 | E24-T9 is done |
+| [E27 Identity](epics/E27.md) | E27-T1 … E27-T4 | Local accounts first. E27-T1 and E27-T3 come before anything but a port-forward reaches the API |

@@ -1,6 +1,9 @@
 use kluge_check::{AdmitView, Diagnostic, FsView, NodeFact, Spec};
 use std::io::{Read, Write};
 
+mod accounts;
+pub use accounts::{user_command, Accounts};
+
 mod store;
 pub use store::{spill_bytes, TeamStore};
 
@@ -127,6 +130,8 @@ pub struct State {
     pub apiserver: Option<String>,
     /// The team root offered to the laptop. None when `volume.cache` is empty.
     pub store: Option<std::sync::Arc<TeamStore>>,
+    /// Who may call. None when `auth.provider` is empty: anyone may.
+    pub accounts: Option<Accounts>,
 }
 
 pub struct Handle {
@@ -172,6 +177,13 @@ pub fn patch_webhook(base: &str, bundle: &str) -> Result<(), String> {
 }
 
 pub fn poll_once(base: &str, state: &mut State) -> Result<(), String> {
+    if state.accounts.is_some() {
+        // A read that fails keeps the last list.
+        match Accounts::read(base) {
+            Ok(accounts) => state.accounts = Some(accounts),
+            Err(why) => eprintln!("kluge-accounts: {why}"),
+        }
+    }
     let nodes = http_get(base, "/api/v1/nodes")?;
     let pods = http_get(base, "/api/v1/pods")?;
     let runs = http_get(base, "/apis/kluge.dev/v1/namespaces/kluge/runs")?;
@@ -661,6 +673,7 @@ pub fn open_on(bind: &str, context: Run) -> std::io::Result<Handle> {
         cluster: MemoryCluster::default(),
         apiserver: None,
         store: None,
+        accounts: None,
     }));
     let shared = std::sync::Arc::clone(&state);
     std::thread::spawn(move || {
@@ -746,7 +759,13 @@ pub fn open_tls(
                 };
                 let mut tls = rustls::Stream::new(&mut connection, &mut tcp);
                 if let Some((method, path, body)) = read_message(&mut tls) {
-                    let (status, response) = dispatch(&method, &path, &body, &state);
+                    // The API server calls this port, and it has no token.
+                    let admit = method == "POST" && path.split('?').next() == Some("/admit");
+                    let (status, response) = if admit {
+                        dispatch(&method, &path, &body, &state)
+                    } else {
+                        (404, String::new())
+                    };
                     let reason = if status == 200 { "OK" } else { "Bad Request" };
                     let raw = format!(
                         "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",
@@ -1146,15 +1165,27 @@ fn answer(stream: &mut std::net::TcpStream, state: &std::sync::Mutex<State>) {
         rest,
         left: content_length(&head) as u64,
     };
-    let (store, object) = {
+    let (store, object, caller) = {
         let state = state.lock().expect("api state");
+        let caller = match &state.accounts {
+            Some(accounts) => accounts.caller(&head).map(str::to_string),
+            None => Some(state.context.view.caller.clone().unwrap_or_default()),
+        };
         let run = path.strip_prefix("/runs/").and_then(|rest| rest.strip_suffix("/outputs"));
-        (state.store.clone(), run.and_then(|token| find_run(&state.runs, token)).map(StoredRun::object))
+        (state.store.clone(), run.and_then(|token| find_run(&state.runs, token)).map(StoredRun::object), caller)
     };
     // The store knows a run by what its Job is called.
     let path = object.map_or(path, |object| format!("/runs/{object}/outputs"));
-    let reply = match store {
-        Some(store) if TeamStore::routes(&path) => {
+    let reply = match (store, caller) {
+        (_, None) => {
+            // As below: read what was sent, so that the answer arrives.
+            let _ = std::io::copy(&mut (&mut body).take(1 << 20), &mut std::io::sink());
+            store::Reply::new(401, "auth.identity: run `kluge login`")
+        }
+        (_, Some(caller)) if method == "GET" && path == "/whoami" => {
+            store::Reply::new(200, serde_json::json!({ "user": caller }).to_string())
+        }
+        (Some(store), _) if TeamStore::routes(&path) => {
             let range = head.lines().find_map(|line| {
                 let (name, value) = line.split_once(':')?;
                 name.eq_ignore_ascii_case("content-range").then(|| value.trim().to_string())
@@ -1174,6 +1205,7 @@ fn answer(stream: &mut std::net::TcpStream, state: &std::sync::Mutex<State>) {
     };
     let reason = match reply.status {
         200 => "OK",
+        401 => "Unauthorized",
         404 => "Not Found",
         409 => "Conflict",
         _ => "Bad Request",
