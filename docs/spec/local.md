@@ -101,10 +101,14 @@ If a pod does not go away, the script names it and stops before step 3.
 
 Kubernetes is whatever Docker Desktop 4.47.0 provisions, v1.31.1. `deploy/local/versions.env` pins the other two:
 
-- Kueue is the newest release that supports Kubernetes 1.31 and serves `kueue.x-k8s.io/v1beta1`.
-- JobSet is the newest release that supports Kubernetes 1.31 and serves `jobset.x-k8s.io/v1alpha2`.
+- Kueue is the newest release that serves `kueue.x-k8s.io/v1beta1` and runs on Kubernetes 1.31 and on 1.36, the version of the DigitalOcean test in [E28](../tickets/epics/E28.md). Kueue 0.20 stops serving `v1beta1`, so the newest is a 0.19.
+- JobSet is the newest release that serves `jobset.x-k8s.io/v1alpha2` and installs on 1.31.
 
-Today they are Kueue v0.13.10 and JobSet v0.8.2. The proof for E23-T1 records how they were chosen. A change to either is a change to that file and a new run of the E24-T9 transcript.
+Runs on 1.31 means the E24-T9 transcript passes on this cluster. Runs on 1.36 means the release says so, because this Mac cannot show it.
+
+Kueue is one pin for both clusters, so the test on DigitalOcean runs the Kueue proven here. JobSet cannot be: from 0.11 its `JobSet` definition carries a validation rule that the 1.31 API server refuses, and the releases before 0.11 do not claim 1.36. The DigitalOcean scripts pin their own JobSet, the newest that serves `v1alpha2`, and the day there starts with the E24-T9 transcript on it.
+
+Today they are Kueue v0.19.16 and JobSet v0.10.1. The proofs for E23-T1 and E28-T2 record how they were chosen. A change to either is a change to that file and a new run of the E24-T9 transcript.
 
 ## What this cluster proves, and what it does not
 
