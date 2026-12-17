@@ -1,0 +1,88 @@
+# The team volume's server. See docs/spec/local.md "Storage".
+# A small NFSv4 server on a node with no GPU, its files on a volume of the
+# cluster's default storage class. Nothing here is Docker Desktop's.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: team-backing
+  namespace: kluge
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: team-volume
+  namespace: kluge
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: team-volume
+  template:
+    metadata:
+      labels:
+        app: team-volume
+    spec:
+      # A node with no GPU. Here that is the control-plane node.
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kluge.dev/gpu
+                    operator: DoesNotExist
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+      containers:
+        - name: nfs
+          image: itsthenetwork/nfs-server-alpine:12
+          # The image exports `insecure`, which takes a client on any port at
+          # its word about its uid. A run cannot open a port below 1024.
+          # A new server holds writes for its grace period, 90 seconds unless
+          # told, for the clients of an earlier one. There are none. Ending
+          # it from outside while the server starts panicked Docker Desktop's
+          # VM, so the server starts with 10 seconds instead.
+          command:
+            - sh
+            - -c
+            - >-
+              sed -i s/insecure/secure/ /etc/exports &&
+              sed -i "s|rpc.nfsd --debug 8|rpc.nfsd --debug 8 --grace-time 10|" /usr/bin/nfsd.sh &&
+              exec /usr/bin/nfsd.sh
+          securityContext:
+            privileged: true
+          env:
+            - name: SHARED_DIRECTORY
+              value: /exports
+          ports:
+            - name: nfs
+              containerPort: 2049
+          volumeMounts:
+            - name: backing
+              mountPath: /exports
+      volumes:
+        - name: backing
+          persistentVolumeClaim:
+            claimName: team-backing
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: team-volume
+  namespace: kluge
+spec:
+  # Whatever address the cluster gives. lib.sh writes it into the
+  # PersistentVolume.
+  selector:
+    app: team-volume
+  ports:
+    - name: nfs
+      port: 2049

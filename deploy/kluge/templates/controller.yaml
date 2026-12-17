@@ -1,0 +1,90 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kluge-controller
+  namespace: kluge
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kluge-controller
+  template:
+    metadata:
+      labels:
+        app: kluge-controller
+    spec:
+      serviceAccountName: kluge-controller
+      {{- with .Values.controller.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      tolerations:
+        - key: kluge.dev/pool
+          operator: Equal
+          value: reserved
+          effect: NoSchedule
+        {{- with .Values.controller.tolerations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      containers:
+        - name: controller
+          image: {{ .Values.controller.image | quote }}
+          imagePullPolicy: {{ .Values.controller.pullPolicy }}
+          {{- if .Values.auth.provider }}
+          # Root, to make homes and to act as each caller on the team root.
+          # docs/spec/identity.md "Files" says what each capability is for.
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 0
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+              add: ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID"]
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: https
+              containerPort: 8443
+          env:
+            - name: KLUGE_APISERVER
+              value: "127.0.0.1:8001"
+            - name: KLUGE_AUTH_PROVIDER
+              value: {{ .Values.auth.provider | quote }}
+            - name: KLUGE_POOL_GPU
+              value: {{ .Values.pool.gpu | quote }}
+            - name: KLUGE_TEAM_ROOT
+              value: {{ .Values.team.root | quote }}
+            - name: KLUGE_TEAM_CLAIM
+              value: {{ .Values.team.claim | quote }}
+            - name: KLUGE_TEAM_MEMORY
+              value: {{ .Values.team.memory | quote }}
+            - name: KLUGE_TEAM_MAX_WALL
+              value: {{ .Values.team.maxWall | quote }}
+            - name: KLUGE_TEAM_MAX_GPUS
+              value: {{ .Values.team.maxGpus | quote }}
+            - name: KLUGE_VOLUME_CACHE
+              value: {{ .Values.volume.cache | quote }}
+            - name: KLUGE_VOLUME_SPILL
+              value: {{ .Values.volume.spill | quote }}
+            - name: KLUGE_TEAMS
+              value: {{ join "," .Values.team.names | quote }}
+            - name: KLUGE_IMAGE_ALLOW
+              value: {{ join "," .Values.image.allow | quote }}
+            - name: KLUGE_IMAGE_REQUIRE_DIGEST
+              value: {{ .Values.image.requireDigest | quote }}
+          volumeMounts:
+            - name: team
+              mountPath: {{ .Values.team.root | quote }}
+        - name: apiserver-proxy
+          image: {{ .Values.controller.proxyImage | quote }}
+          imagePullPolicy: IfNotPresent
+          command:
+            - kubectl
+            - proxy
+            - --address=127.0.0.1
+            - --port=8001
+      volumes:
+        - name: team
+          persistentVolumeClaim:
+            claimName: {{ .Values.team.claim | quote }}

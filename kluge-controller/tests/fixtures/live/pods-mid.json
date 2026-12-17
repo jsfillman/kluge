@@ -1,0 +1,120 @@
+{
+ "kind": "PodList",
+ "apiVersion": "v1",
+ "items": [
+  {
+   "metadata": {
+    "name": "bad-n6994",
+    "namespace": "kluge",
+    "labels": {
+     "batch.kubernetes.io/job-name": "bad",
+     "job-name": "bad",
+     "kueue.x-k8s.io/podset": "main"
+    },
+    "ownerReferences": [
+     {
+      "kind": "Job",
+      "name": "bad"
+     }
+    ]
+   },
+   "spec": {
+    "nodeName": "desktop-worker",
+    "containers": [
+     {
+      "name": "kluge",
+      "resources": {
+       "limits": {
+        "memory": "256Mi",
+        "nvidia.com/gpu": "1"
+       },
+       "requests": {
+        "memory": "256Mi",
+        "nvidia.com/gpu": "1"
+       }
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Failed"
+   }
+  },
+  {
+   "metadata": {
+    "name": "good-dvpvj",
+    "namespace": "kluge",
+    "labels": {
+     "batch.kubernetes.io/job-name": "good",
+     "job-name": "good",
+     "kueue.x-k8s.io/podset": "main"
+    },
+    "ownerReferences": [
+     {
+      "kind": "Job",
+      "name": "good"
+     }
+    ]
+   },
+   "spec": {
+    "nodeName": "desktop-worker",
+    "containers": [
+     {
+      "name": "kluge",
+      "resources": {
+       "limits": {
+        "memory": "256Mi",
+        "nvidia.com/gpu": "1"
+       },
+       "requests": {
+        "memory": "256Mi",
+        "nvidia.com/gpu": "1"
+       }
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Succeeded"
+   }
+  },
+  {
+   "metadata": {
+    "name": "held-jm9bp",
+    "namespace": "kluge",
+    "labels": {
+     "batch.kubernetes.io/job-name": "held",
+     "job-name": "held",
+     "kueue.x-k8s.io/podset": "main"
+    },
+    "ownerReferences": [
+     {
+      "kind": "Job",
+      "name": "held"
+     }
+    ]
+   },
+   "spec": {
+    "nodeName": "desktop-worker",
+    "containers": [
+     {
+      "name": "kluge",
+      "resources": {
+       "limits": {
+        "memory": "256Mi",
+        "nvidia.com/gpu": "4"
+       },
+       "requests": {
+        "memory": "256Mi",
+        "nvidia.com/gpu": "4"
+       }
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running"
+   }
+  }
+ ]
+}
