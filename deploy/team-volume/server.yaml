@@ -1,6 +1,6 @@
-# The local cluster's shared filesystem. See docs/spec/local.md "Storage".
-# A small NFSv4 server on the control-plane node, and the ReadWriteMany
-# claim named team that every run pod and the controller mount.
+# The team volume's server. See docs/spec/local.md "Storage".
+# A small NFSv4 server on a node with no GPU, its files on a volume of the
+# cluster's default storage class. Nothing here is Docker Desktop's.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -8,7 +8,6 @@ metadata:
   namespace: kluge
 spec:
   accessModes: ["ReadWriteOnce"]
-  storageClassName: standard
   resources:
     requests:
       storage: 2Gi
@@ -30,8 +29,14 @@ spec:
       labels:
         app: team-volume
     spec:
-      nodeSelector:
-        node-role.kubernetes.io/control-plane: ""
+      # A node with no GPU. Here that is the control-plane node.
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kluge.dev/gpu
+                    operator: DoesNotExist
       tolerations:
         - key: node-role.kubernetes.io/control-plane
           operator: Exists
@@ -41,7 +46,17 @@ spec:
           image: itsthenetwork/nfs-server-alpine:12
           # The image exports `insecure`, which takes a client on any port at
           # its word about its uid. A run cannot open a port below 1024.
-          command: ["sh", "-c", "sed -i s/insecure/secure/ /etc/exports && exec /usr/bin/nfsd.sh"]
+          # A new server holds writes for its grace period, 90 seconds unless
+          # told, for the clients of an earlier one. There are none. Ending
+          # it from outside while the server starts panicked Docker Desktop's
+          # VM, so the server starts with 10 seconds instead.
+          command:
+            - sh
+            - -c
+            - >-
+              sed -i s/insecure/secure/ /etc/exports &&
+              sed -i "s|rpc.nfsd --debug 8|rpc.nfsd --debug 8 --grace-time 10|" /usr/bin/nfsd.sh &&
+              exec /usr/bin/nfsd.sh
           securityContext:
             privileged: true
           env:
@@ -64,43 +79,10 @@ metadata:
   name: team-volume
   namespace: kluge
 spec:
-  # A fixed address: the kubelet mounts NFS from the node and cannot
-  # resolve a cluster DNS name.
-  clusterIP: 10.96.200.2
+  # Whatever address the cluster gives. lib.sh writes it into the
+  # PersistentVolume.
   selector:
     app: team-volume
   ports:
     - name: nfs
       port: 2049
----
-apiVersion: v1
-kind: PersistentVolume
-metadata:
-  name: kluge-team
-spec:
-  capacity:
-    storage: 2Gi
-  accessModes: ["ReadWriteMany"]
-  persistentVolumeReclaimPolicy: Retain
-  storageClassName: ""
-  claimRef:
-    name: team
-    namespace: kluge
-  mountOptions:
-    - nfsvers=4
-  nfs:
-    server: 10.96.200.2
-    path: /
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: team
-  namespace: kluge
-spec:
-  accessModes: ["ReadWriteMany"]
-  storageClassName: ""
-  volumeName: kluge-team
-  resources:
-    requests:
-      storage: 2Gi

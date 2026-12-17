@@ -31,7 +31,7 @@ if k get namespace kluge >/dev/null 2>&1; then
   fi
   # 4. The volume's server, then the chart and its namespace. Kueue is
   # still up to release the queue.
-  k delete --ignore-not-found --wait=true --timeout=180s -f "${HERE}/team-volume.yaml" >/dev/null
+  team_volume_down
 fi
 # Helm keeps its record outside the namespace. It cannot uninstall a chart
 # whose kinds are gone: if it says so, run up.sh and then this again.

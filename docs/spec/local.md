@@ -49,7 +49,13 @@ This is not a mock of the cluster. It does not close E8-T3. E8-T3 needs a device
 
 The node containers do not see the Mac's filesystem, and a `hostPath` is a different directory on each node. A run with `across 2` needs one tree on both machines.
 
-`deploy/local/team-volume.yaml` is therefore a small NFSv4 server in the `kluge` namespace, backed by a `standard` volume on the control-plane node, and a `ReadWriteMany` PersistentVolume and claim named `team` that point at it. The VM's kernel has the NFS server built in. The export is `secure`: a run cannot open a low port, so it cannot speak NFS to the server and claim another uid. `team.root` is `/scratch/kluge`.
+`deploy/team-volume/` is therefore a small NFSv4 server in the `kluge` namespace, and a `ReadWriteMany` PersistentVolume and claim named `team` that point at it. It assumes nothing about Docker Desktop, so the DigitalOcean scripts of [E28](../tickets/epics/E28.md) use it as it is:
+
+- `server.yaml` keeps the files on a volume of the cluster's default storage class. The server runs on a node without the `kluge.dev/gpu` label and tolerates the control-plane taint, so here it lands on the control-plane node.
+- The server's Service takes whatever address the cluster gives it. The kubelet mounts NFS from the node and cannot resolve a cluster DNS name, so `lib.sh` reads that address and writes it into the PersistentVolume.
+- `lib.sh` has `team_volume_up` and `team_volume_down`. Each runs with the caller's `k`, which names the cluster.
+
+The node's kernel must have an NFS server. The VM's kernel has it built in. The export is `secure`: a run cannot open a low port, so it cannot speak NFS to the server and claim another uid. `team.root` is `/scratch/kluge`.
 
 This is the local cluster's shared filesystem and nothing more. The laptop does not mount it. `volume.cache: team` in the local values lets the controller offer it as [storage](storage.md) "The team root as the store" says. To look at the tree from the Mac, `kubectl exec` into the server pod.
 
@@ -57,7 +63,7 @@ This is the local cluster's shared filesystem and nothing more. The laptop does 
 
 `deploy/local/image.sh` builds `kluge-controller:dev` for `linux/amd64` and makes it available to the nodes. The nodes cannot pull from Docker Desktop's image store, so the script saves the image and imports it into each node with `ctr`.
 
-`deploy/local/install.sh` installs the chart with `deploy/local/values.yaml` and applies the team volume.
+`deploy/local/install.sh` installs the chart with `deploy/local/values.yaml` and runs `team_volume_up`.
 
 ```yaml
 pool:
@@ -81,7 +87,7 @@ controller:
 
 The researcher's address is a port-forward: `kubectl.docker --context docker-desktop -n kluge port-forward svc/kluge-controller 8080:8080`, then `KLUGE_API=127.0.0.1:8080`. The API asks for a token: `kubectl.docker --context docker-desktop -n kluge exec deploy/kluge-controller -c controller -- kluge-controller user add NAME` prints one, and `kluge login` keeps it. See [identity](identity.md).
 
-A new NFSv4 server holds every write for 90 seconds, in case the clients of an earlier server come back for their locks. A new install has none, and a run started in that window shows `running` and prints nothing. `install.sh` ends the wait once the server is up.
+A new NFSv4 server holds every write for its grace period, in case the clients of an earlier server come back for their locks. A new install has none. The server starts with a grace period of 10 seconds instead of 90. Nothing ends it from outside: a write to `/proc/fs/nfsd/v4_end_grace` while the server was starting panicked the VM's kernel, four times in four installs on 2026-12-16. The kernel also spends about 30 seconds looking for `nfsdcld` before the grace period starts, so a run started within 40 seconds of `install.sh` can show `running` and print nothing for that long.
 
 ## Remove
 

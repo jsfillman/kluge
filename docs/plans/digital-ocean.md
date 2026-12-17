@@ -52,7 +52,7 @@ Each is a ticket, and the first three can be proven on Docker Desktop.
 
 1. **Tolerate `nvidia.com/gpu:NoSchedule`.** DigitalOcean puts that taint on every NVIDIA node. Kluge's pods tolerate only `kluge.dev/pool`, so today no run would start. The local workers get the same taint, which proves it. Kueue's flavor needs it too.
 2. **Newer Kueue and JobSet.** Done in E28-T2. Kueue v0.19.16 runs on both clusters and is the last line that serves `v1beta1`. JobSet from 0.11 does not install on 1.31, so the local cluster has v0.10.1 and the DigitalOcean scripts pin v0.13.1, which serves `v1alpha2` and builds against 1.37. The day starts with the E24-T9 transcript on it. Moving Kluge to Kueue's `v1beta2` is a later change, and not needed for the test.
-3. **A file server that is not tied to Docker Desktop.** `team-volume.yaml` has a fixed address and a control-plane node that DigitalOcean does not have.
+3. **A file server that is not tied to Docker Desktop.** Done in E28-T3: `deploy/team-volume/` takes the cluster's address and default storage class, `do-block-storage` there, and a node without the `kluge.dev/gpu` label. So the GPU nodes must carry that label and the CPU node must not. It also starts the server with a 10-second grace period, because ending it from outside panicked Docker Desktop's kernel, and DigitalOcean's may do the same.
 4. **`deploy/digitalocean/`:** `up.sh`, `gpu-up.sh`, `gpu-down.sh`, and `down.sh`. They use a kubeconfig file of their own, so that the real clusters on this Mac are not in reach.
 5. **The controller image in a registry.** It is `linux/amd64` already.
 

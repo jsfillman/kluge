@@ -8,6 +8,8 @@ GPUS=4
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 . "${HERE}/versions.env"
+# shellcheck disable=SC1091
+. "${HERE}/../team-volume/lib.sh"
 
 KUBECTL_BIN="${KUBECTL_BIN:-/usr/local/bin/kubectl.docker}"
 
