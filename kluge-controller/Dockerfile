@@ -9,6 +9,7 @@ COPY kluge-controller kluge-controller
 RUN cargo build --release --locked -p kluge-controller
 
 FROM debian:bookworm-slim
+LABEL org.opencontainers.image.source="https://github.com/jsfillman/kluge"
 COPY --from=build /src/target/release/kluge-controller /usr/local/bin/kluge-controller
 USER 65532:65532
 EXPOSE 8080 8443

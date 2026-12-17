@@ -19,6 +19,8 @@ helm install kluge ./deploy/kluge \
   --set team.root=/scratch/kernel-search
 ```
 
+The controller's image is `ghcr.io/jsfillman/kluge-controller` on GitHub Packages, tagged with the commit it was built from. `deploy/image/push.sh` builds it for `linux/amd64`, pushes it, and prints the reference by digest. A cluster other than Docker Desktop's installs the chart with `--set controller.image=` that reference. The package is public, as the repository is, so a node pulls it with no secret. It refuses when the files the image is built from, the Cargo files and the three crates, have uncommitted changes, because the tag would not say what is in it. `deploy/image/push.sh --print` prints the tag it would push and does nothing else.
+
 The chart is `deploy/kluge`. Installing it does not restart Slurm, edit `slurm.conf`, or change a Slinky NodeSet.
 
 A namespace does not own nodes. The taint does. Any other service account that can tolerate `kluge.dev/pool` can take the GPUs, so the chart does not grant that toleration to users.
