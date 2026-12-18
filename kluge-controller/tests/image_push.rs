@@ -53,3 +53,11 @@ fn the_image_names_its_repository() {
         "{dockerfile}"
     );
 }
+
+#[test]
+fn the_pull_secret_is_made_from_a_token_file() {
+    let lib = std::fs::read_to_string(root().join("deploy/image/lib.sh")).unwrap();
+    assert!(lib.contains("image_pull_secret()"), "{lib}");
+    assert!(lib.contains(r#"{"auths":{"ghcr.io":{"auth":"%s"}}}"#), "{lib}");
+    assert!(lib.contains("ghcr-pull"), "{lib}");
+}

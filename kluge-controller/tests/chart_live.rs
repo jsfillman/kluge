@@ -65,3 +65,11 @@ fn the_flavor_tolerates_the_gpu_taint() {
     let flavor = out.split("---").find(|doc| doc.contains("kind: ResourceFlavor")).unwrap();
     assert!(flavor.contains("    - key: nvidia.com/gpu\n      operator: Exists\n      effect: NoSchedule\n"), "{flavor}");
 }
+
+#[test]
+fn the_controller_pulls_with_the_secret_it_is_given() {
+    let yaml = render(&["--set", "controller.imagePullSecrets={ghcr-pull}"]);
+    assert!(yaml.contains("imagePullSecrets:\n        - name: ghcr-pull\n"), "{yaml}");
+    let plain = render(&[]);
+    assert!(!plain.contains("imagePullSecrets"), "{plain}");
+}

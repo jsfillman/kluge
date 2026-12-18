@@ -23,6 +23,9 @@ webhook:
 controller:
   image: kluge-controller:latest
   pullPolicy: IfNotPresent
+  # Secrets in the kluge namespace to pull the image with. See
+  # deploy/image/lib.sh.
+  imagePullSecrets: []
   proxyImage: registry.k8s.io/kubectl:v1.31.1
   nodeSelector: {}
   tolerations: []
