@@ -1,3 +1,9 @@
 [workspace]
 resolver = "2"
 members = ["kluge-check", "kluge-cli", "kluge-controller"]
+
+# Argon2 is slow on purpose. Unoptimised, a test's few hashes take seconds.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3

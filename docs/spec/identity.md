@@ -13,7 +13,7 @@ Two questions are kept apart, so that a later provider answers only the first.
 
 With `auth.provider: local` the controller keeps the accounts in one Secret in its namespace, `kluge-accounts`, with one key for each user. A value holds the SHA-256 of that user's token. The token itself is shown once and is not stored.
 
-There are no passwords. A token is 32 random bytes, so it cannot be guessed and needs no lockout, no strength rule, and no reset by mail. A lost token is replaced.
+A token is 32 random bytes, so it cannot be guessed and needs no lockout, no strength rule, and no reset by mail. A lost token is replaced. A token is how the CLI signs in. A person in the workbench signs in with a password: see "Passwords and sessions".
 
 An admin is someone who can `kubectl exec` into the controller. There is no way to make a user over the API. An account marked as admin sees and cancels every run, and cannot make users:
 
@@ -35,6 +35,25 @@ A request carries `Authorization: Bearer <token>`. With a provider set, every pa
 `kluge login` is an exact word, like `menu`. It reads the token from standard input, without echo at a terminal, asks the API who it is, and writes it to `~/.kluge/token` with mode 600. It writes nothing when the API refuses it. `KLUGE_TOKEN` comes before the file. The token is never an argument, where `ps` and the shell's history would show it.
 
 The API is plain HTTP. `kubectl port-forward` and a private network protect the token on the way. Anything more open needs TLS in front first.
+
+## Passwords and sessions
+
+Decided by the owner on 2026-12-18. The workbench, in a browser or on the Mac, signs in with a user name and a password. An admin always has a password and signs in here, whatever provider comes later. Other users move to single sign-on when E27-T4 brings it. The CLI keeps its token.
+
+```text
+kluge-controller user password ada     reads the new password from standard input
+```
+
+- A password has 12 to 128 characters. `user password` reads one line and takes the line ending off. It sets a password for a user who exists and for nobody else.
+- The account keeps an Argon2id hash of it, in PHC form, with a random salt, 19 MiB of memory, 2 passes, and 1 lane. The password itself is not kept, logged, or shown. `user remove` takes the hash away with the token. `user token` leaves it.
+- `POST /login` takes `{"user":"ada","password":"..."}`. It is the one path, with `/admit`, that needs no token. A right pair is answered 200 with the body of `GET /whoami` and a cookie: `Set-Cookie: kluge_session=<64 hex>; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200`. A wrong user and a wrong password get the same answer, 401 `auth.login: wrong user or password`.
+- After 5 wrong passwords for one user name in 15 minutes, that name is answered 429 `auth.login: too many tries, wait 15 minutes` for 15 minutes, with the right password too. The count is kept in memory.
+- The controller keeps a session in memory, as the SHA-256 of its id, for 12 hours from login. A restart of the controller ends every session. A session of a user who was removed, or whose password was changed, ends at its next request.
+- A request with the cookie is that user, as one with their token is. When a request has both, the token decides.
+- A request let in by the cookie that changes anything, any `POST`, `PUT`, or `DELETE`, must also carry the header `X-Kluge: 1`. Without it the answer is 403 `auth.session: send X-Kluge: 1`. A page on another port of the same host is the same site to a browser, so `SameSite` does not stop it sending the cookie. It cannot add that header without asking first, and the API answers no such question.
+- `POST /logout` ends the caller's session and answers 200 with the cookie cleared.
+
+The API is still plain HTTP, so a password crosses the network as a token does. The same rule holds: a port-forward or a private network, and TLS in front of anything more open.
 
 ## Runs
 

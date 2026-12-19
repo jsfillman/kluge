@@ -27,6 +27,8 @@ struct Account {
     uid: u32,
     groups: BTreeSet<String>,
     admin: bool,
+    /// The Argon2id hash of the password, in PHC form. Empty when none.
+    password: String,
 }
 
 /// The accounts by user name. The default lets nobody in.
@@ -144,8 +146,12 @@ impl Accounts {
         })?;
         let hash = hash_of(token.trim());
         // Without a uid, nothing can be done as them yet.
-        self.users.iter().find(|(_, held)| held.token == hash && held.uid > 0).map(|(name, held)| Caller {
-            user: name.clone(),
+        self.users.iter().find(|(_, held)| held.token == hash && held.uid > 0).map(|(name, held)| self.caller_of(name, held))
+    }
+
+    fn caller_of(&self, name: &str, held: &Account) -> Caller {
+        Caller {
+            user: name.to_string(),
             groups: held.groups.clone(),
             admin: held.admin,
             uid: held.uid,
@@ -156,7 +162,22 @@ impl Accounts {
                 .map(|(_, gid)| *gid)
                 .collect(),
             alone: false,
-        })
+        }
+    }
+
+    /// The hash to check a login against. None for anyone who cannot log in.
+    pub(super) fn password_of(&self, name: &str) -> Option<String> {
+        self.users
+            .get(name)
+            .filter(|held| !held.token.is_empty() && held.uid > 0 && !held.password.is_empty())
+            .map(|held| held.password.clone())
+    }
+
+    /// The caller a session is, while its user is there with the password
+    /// it logged in with.
+    pub(super) fn session_caller(&self, name: &str, password: &str) -> Option<Caller> {
+        let held = self.users.get(name)?;
+        (!held.token.is_empty() && held.uid > 0 && held.password == password).then(|| self.caller_of(name, held))
     }
 
     /// Read the accounts, and give an id to whoever has none.
@@ -244,17 +265,21 @@ impl Accounts {
     }
 }
 
-fn hash_of(token: &str) -> String {
+pub(super) fn hash_of(token: &str) -> String {
     format!("{:x}", Sha256::digest(token.as_bytes()))
 }
 
 fn new_token() -> Result<String, String> {
-    let mut bytes = [0u8; 32];
+    Ok(format!("kluge_{}", random_hex(32)?))
+}
+
+/// This many random bytes, in hex.
+pub(super) fn random_hex(count: usize) -> Result<String, String> {
+    let mut bytes = vec![0u8; count];
     std::fs::File::open("/dev/urandom")
         .and_then(|mut file| file.read_exact(&mut bytes))
         .map_err(|err| err.to_string())?;
-    let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
-    Ok(format!("kluge_{hex}"))
+    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
 fn valid_user(name: &str) -> bool {
@@ -286,6 +311,7 @@ fn give_token(base: &str, held: &Accounts, name: &str, account: Account) -> Resu
 const USAGE: &str = "kluge-controller user add NAME [--group GROUP]... [--admin]
 kluge-controller user set NAME [--group GROUP]... [--admin]
 kluge-controller user token NAME
+kluge-controller user password NAME    reads the password from standard input
 kluge-controller user remove NAME
 kluge-controller user list
 ";
@@ -333,6 +359,10 @@ pub fn user_command(base: &str, args: &[String]) -> (i32, String) {
                     .map(|(name, account)| list_line(name, account))
                     .collect());
             }
+            ["password", name] => {
+                let (code, out) = password_command(base, name, &mut std::io::stdin());
+                return if code == 0 { Ok(out) } else { Err(out) };
+            }
             ["add" | "set", name, rest @ ..] => (*name, options(rest)?),
             ["token" | "remove", name] => (*name, Account::default()),
             _ => return Err(USAGE.to_string()),
@@ -351,13 +381,66 @@ pub fn user_command(base: &str, args: &[String]) -> (i32, String) {
             ("add", None) => give_token(base, &held, name, Account { uid: had.uid, ..given }),
             ("token", Some(account)) => give_token(base, &held, name, account),
             ("set", Some(account)) => {
-                let account = Account { token: account.token, uid: account.uid, ..given };
+                let account = Account { token: account.token, uid: account.uid, password: account.password, ..given };
                 write(base, &held, name, &account).map(|_| list_line(name, &account))
             }
             ("remove", Some(account)) => write(base, &held, name, &Account { uid: account.uid, ..Account::default() })
                .map(|_| format!("{name} is removed\n")),
             _ => Err(format!("{name} is not a user\n")),
         }
+    };
+    match answer() {
+        Ok(out) => (0, out),
+        Err(why) => (1, why),
+    }
+}
+
+
+/// Whether this is the password the hash was made from.
+pub(super) fn verify_password(password: &str, hash: &str) -> bool {
+    use argon2::password_hash::{PasswordHash, PasswordVerifier};
+    PasswordHash::new(hash).is_ok_and(|parsed| argon2::Argon2::default().verify_password(password.as_bytes(), &parsed).is_ok())
+}
+
+/// A hash to check against when there is none, so that a name that is not a
+/// user takes as long to refuse as a wrong password.
+pub(super) fn decoy_hash() -> &'static str {
+    static DECOY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    DECOY.get_or_init(|| hash_password("not anybody's password").unwrap_or_default())
+}
+
+/// Argon2id, 19 MiB, 2 passes, 1 lane, a random salt. See
+/// docs/spec/identity.md "Passwords and sessions".
+fn hash_password(password: &str) -> Result<String, String> {
+    use argon2::password_hash::{PasswordHasher, SaltString};
+    let mut salt = [0u8; 16];
+    std::fs::File::open("/dev/urandom").and_then(|mut file| file.read_exact(&mut salt)).map_err(|err| err.to_string())?;
+    let salt = SaltString::encode_b64(&salt).map_err(|err| err.to_string())?;
+    let params = argon2::Params::new(19 * 1024, 2, 1, None).map_err(|err| err.to_string())?;
+    argon2::Argon2::new(argon2::Algorithm::Argon2id, argon2::Version::V0x13, params)
+        .hash_password(password.as_bytes(), &salt)
+        .map(|hash| hash.to_string())
+        .map_err(|err| err.to_string())
+}
+
+/// `kluge-controller user password NAME`: one line of `input` becomes the
+/// password of a user who exists.
+pub fn password_command(base: &str, name: &str, input: &mut dyn Read) -> (i32, String) {
+    let mut answer = || -> Result<String, String> {
+        let mut raw = Vec::new();
+        input.take(4096).read_to_end(&mut raw).map_err(|err| err.to_string())?;
+        let text = String::from_utf8(raw).map_err(|_| "the password is not UTF-8\n".to_string())?;
+        let line = text.split('\n').next().unwrap_or("");
+        let password = line.strip_suffix('\r').unwrap_or(line);
+        if !(12..=128).contains(&password.chars().count()) {
+            return Err("a password has 12 to 128 characters\n".to_string());
+        }
+        let held = Accounts::read(base)?;
+        let Some(account) = held.users.get(name).filter(|account| !account.token.is_empty()).cloned() else {
+            return Err(format!("{name} is not a user\n"));
+        };
+        write(base, &held, name, &Account { password: hash_password(password)?, ..account })?;
+        Ok(format!("{name}'s password is set\n"))
     };
     match answer() {
         Ok(out) => (0, out),

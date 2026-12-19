@@ -4,7 +4,7 @@ Do the current ticket and stop. [AGENTS.md](../../AGENTS.md) is the process. The
 
 The current ticket is the first row that is `open` and whose dependencies are all `done`. `blocked-on-cluster` and `later` rows are never current. The statuses are defined in AGENTS.md.
 
-Applied to the rows below, that rule gives this order from here: E23-T1, E23-T2, E24-T1, E24-T2, E24-T10, E24-T3, E24-T11, E24-T4, E24-T12, E24-T5, E24-T13, E24-T15, E24-T6, E24-T7, E25-T5, E24-T8, E25-T1, E25-T2, E25-T6, E24-T17, E24-T9, E26-T1, E26-T2, E22-T4, E26-T3, E10-T3, E22-T3, E23-T3, E19-T9, E19-T7, E25-T4, E24-T16, E27-T1, E27-T2, E27-T3, E25-T7, E25-T8, E28-T1, E27-T5, E28-T2, E28-T3, E28-T5. E10-T3 and E19-T7 sit high on the board and wait on later rows. The reasoning is in [roadmap.md](../spec/roadmap.md) "The live build".
+Applied to the rows below, that rule gives this order from here: E23-T1, E23-T2, E24-T1, E24-T2, E24-T10, E24-T3, E24-T11, E24-T4, E24-T12, E24-T5, E24-T13, E24-T15, E24-T6, E24-T7, E25-T5, E24-T8, E25-T1, E25-T2, E25-T6, E24-T17, E24-T9, E26-T1, E26-T2, E22-T4, E26-T3, E10-T3, E22-T3, E23-T3, E19-T9, E19-T7, E25-T4, E24-T16, E27-T1, E27-T2, E27-T3, E25-T7, E25-T8, E28-T1, E27-T5, E28-T2, E28-T3, E28-T5, E29-T1. E10-T3 and E19-T7 sit high on the board and wait on later rows. The reasoning is in [roadmap.md](../spec/roadmap.md) "The live build".
 
 | Id | Status | Depends | Title |
 | --- | --- | --- | --- |
@@ -134,6 +134,12 @@ Applied to the rows below, that rule gives this order from here: E23-T1, E23-T2,
 | [E28-T2](E28-T2.md) | done | E28-T1, E27-T5 | Kueue and JobSet for 1.31 and 1.36 |
 | [E28-T3](E28-T3.md) | done | E28-T2 | A file server that is not tied to Docker Desktop |
 | [E28-T5](E28-T5.md) | open | E28-T3 | The controller image on GitHub Packages |
+| [E29-T1](E29-T1.md) | done | E27-T3 | Passwords and sessions |
+| [E29-T2](E29-T2.md) | later | E29-T1 | The log of each machine of a run |
+| [E29-T3](E29-T3.md) | later | E29-T2 | A run's outputs, for a viewer |
+| [E29-T4](E29-T4.md) | later | E29-T3 | A run's metrics |
+| [E29-T5](E29-T5.md) | later | E29-T4 | What an admin sees: machines and accounts |
+| [E29-T6](E29-T6.md) | later | E29-T5 | The controller serves the workbench |
 
 ## Epics
 
@@ -168,3 +174,4 @@ Applied to the rows below, that rule gives this order from here: E23-T1, E23-T2,
 | [E26 Mac app](epics/E26.md) | E26-T1 … E26-T3 | E24-T9 is done |
 | [E27 Identity](epics/E27.md) | E27-T1 … E27-T5 | Local accounts first. E27-T1 and E27-T3 come before anything but a port-forward reaches the API |
 | [E28 A real GPU](epics/E28.md) | E28-T1 … E28-T5 | E27-T3 is done. The day on DigitalOcean waits for the owner |
+| [E29 The workbench's server](epics/E29.md) | E29-T1 … E29-T6 | What the workbench needs from the controller. The workbench waits for ST-UI |

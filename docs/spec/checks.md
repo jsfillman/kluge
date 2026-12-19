@@ -127,5 +127,7 @@ The controller reads that pool from the API's node list and pod list. A node is 
 | `auth.team` | Caller cannot charge this team |
 | `auth.group` | Caller is not in a group the run names |
 | `auth.identity` | Caller is not authenticated |
+| `auth.login` | Wrong user or password, or too many wrong passwords |
+| `auth.session` | A request let in by the session cookie changes something and lacks `X-Kluge: 1` |
 
 Waiting for capacity does not use an error code. It is a note, `pool.waiting`, attached to a successful submit and shown by `status` and `explain`.

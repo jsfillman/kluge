@@ -67,6 +67,7 @@ fn webhook_state() -> std::sync::Arc<std::sync::Mutex<State>> {
         apiserver: None,
         store: None,
         accounts: None,
+        logins: Default::default(),
     }))
 }
 

@@ -2,7 +2,7 @@ use kluge_check::{AdmitView, Diagnostic, FsView, NodeFact, Person, Spec};
 use std::io::{Read, Write};
 
 mod accounts;
-pub use accounts::{user_command, Accounts, Caller};
+pub use accounts::{password_command, user_command, Accounts, Caller};
 
 mod person;
 pub use person::{check_dirs, close_root, make_home, prepare_dirs};
@@ -146,7 +146,24 @@ pub struct State {
     pub store: Option<std::sync::Arc<TeamStore>>,
     /// Who may call. None when `auth.provider` is empty: anyone may.
     pub accounts: Option<Accounts>,
+    /// Sessions and wrong passwords. Memory only: a restart ends them.
+    pub logins: Logins,
 }
+
+/// See docs/spec/identity.md "Passwords and sessions".
+#[derive(Default)]
+pub struct Logins {
+    /// By the SHA-256 of the session id: the user, the password hash it
+    /// logged in with, and when it ends.
+    sessions: std::collections::HashMap<String, (String, String, std::time::Instant)>,
+    /// By the name given: the times of wrong passwords, and the end of a
+    /// lockout.
+    wrong: std::collections::HashMap<String, (Vec<std::time::Instant>, Option<std::time::Instant>)>,
+}
+
+const SESSION: std::time::Duration = std::time::Duration::from_secs(12 * 60 * 60);
+const LOCKOUT: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+const COOKIE_ATTRIBUTES: &str = "HttpOnly; SameSite=Strict; Path=/";
 
 pub struct Handle {
     pub addr: std::net::SocketAddr,
@@ -737,6 +754,7 @@ pub fn open_on(bind: &str, context: Run) -> std::io::Result<Handle> {
         apiserver: None,
         store: None,
         accounts: None,
+        logins: Logins::default(),
     }));
     let shared = std::sync::Arc::clone(&state);
     std::thread::spawn(move || {
@@ -1271,26 +1289,52 @@ fn answer(stream: &mut std::net::TcpStream, state: &std::sync::Mutex<State>) {
         left: content_length(&head) as u64,
     };
     let (store, object, caller, root) = {
-        let state = state.lock().expect("api state");
+        let mut state = state.lock().expect("api state");
         let caller = match &state.accounts {
-            Some(accounts) => accounts.caller(&head),
-            None => Some(Caller::alone(state.context.view.caller.as_deref().unwrap_or(""))),
+            Some(accounts) => accounts.caller(&head).map(|caller| (caller, false)),
+            None => Some((Caller::alone(state.context.view.caller.as_deref().unwrap_or("")), false)),
         };
+        // A browser's session, when there is no token.
+        let caller = caller.or_else(|| session_of(&head).and_then(|id| session_caller(&mut state, &id)).map(|caller| (caller, true)));
         let run = path.strip_prefix("/runs/").and_then(|rest| rest.strip_suffix("/outputs"));
         // The store knows a run by what its Job is called. It is asked for
         // no run that this caller cannot read.
         let object = run.map(|token| {
             caller
                 .as_ref()
-                .and_then(|caller| find_run(&state.runs, token, caller))
+                .and_then(|(caller, _)| find_run(&state.runs, token, caller))
                 .map(StoredRun::object)
                 .or_else(|| state.accounts.is_none().then(|| token.to_string()))
                 .unwrap_or_default()
         });
         (state.store.clone(), object, caller, state.context.fs.root.clone())
     };
+    let by_cookie = caller.as_ref().is_some_and(|(_, by_cookie)| *by_cookie);
+    let caller = caller.map(|(caller, _)| caller);
+    let changes = matches!(method.as_str(), "POST" | "PUT" | "DELETE");
+    let marked = head.lines().any(|line| {
+        line.split_once(':').is_some_and(|(name, value)| name.eq_ignore_ascii_case("x-kluge") && value.trim() == "1")
+    });
+    let has_accounts = state.lock().expect("api state").accounts.is_some();
     let path = object.map_or(path, |object| format!("/runs/{object}/outputs"));
     let reply = match (store, caller) {
+        (_, _) if has_accounts && method == "POST" && path == "/login" => {
+            let mut raw = Vec::new();
+            let _ = (&mut body).take(1 << 16).read_to_end(&mut raw);
+            login(&raw, state)
+        }
+        (_, Some(_)) if by_cookie && changes && !marked => {
+            let _ = std::io::copy(&mut (&mut body).take(1 << 20), &mut std::io::sink());
+            store::Reply::new(403, "auth.session: send X-Kluge: 1")
+        }
+        (_, Some(_)) if method == "POST" && path == "/logout" => {
+            if let Some(id) = session_of(&head).filter(|_| by_cookie) {
+                state.lock().expect("api state").logins.sessions.remove(&accounts::hash_of(&id));
+            }
+            let mut reply = store::Reply::new(200, "");
+            reply.headers.push(format!("Set-Cookie: kluge_session=; {COOKIE_ATTRIBUTES}; Max-Age=0"));
+            reply
+        }
         (_, None) => {
             // As below: read what was sent, so that the answer arrives.
             let _ = std::io::copy(&mut (&mut body).take(1 << 20), &mut std::io::sink());
@@ -1330,6 +1374,8 @@ fn answer(stream: &mut std::net::TcpStream, state: &std::sync::Mutex<State>) {
         200 => "OK",
         401 => "Unauthorized",
         403 => "Forbidden",
+        429 => "Too Many Requests",
+        500 => "Internal Server Error",
         404 => "Not Found",
         409 => "Conflict",
         _ => "Bad Request",
@@ -1351,6 +1397,78 @@ fn answer(stream: &mut std::net::TcpStream, state: &std::sync::Mutex<State>) {
         store::Body::Bytes(bytes) => stream.write_all(&bytes),
         store::Body::File(file, size) => std::io::copy(&mut file.take(size), stream).map(|_| ()),
     };
+}
+
+/// The session id in a request's cookie.
+fn session_of(head: &str) -> Option<String> {
+    head.lines()
+        .filter_map(|line| line.split_once(':'))
+        .filter(|(name, _)| name.eq_ignore_ascii_case("cookie"))
+        .flat_map(|(_, value)| value.split(';'))
+        .find_map(|pair| pair.trim().strip_prefix("kluge_session="))
+        .filter(|id| !id.is_empty())
+        .map(str::to_string)
+}
+
+/// Who a session is, if it is live and its user still has the password it
+/// logged in with. A session that is not is dropped.
+fn session_caller(state: &mut State, id: &str) -> Option<Caller> {
+    let key = accounts::hash_of(&id);
+    let (user, password, ends) = state.logins.sessions.get(&key)?.clone();
+    let caller = (std::time::Instant::now() < ends)
+        .then(|| state.accounts.as_ref()?.session_caller(&user, &password))
+        .flatten();
+    if caller.is_none() {
+        state.logins.sessions.remove(&key);
+    }
+    caller
+}
+
+/// `POST /login`. The hash is checked without holding the state.
+fn login(body: &[u8], state: &std::sync::Mutex<State>) -> store::Reply {
+    let wrong = || store::Reply::new(401, "auth.login: wrong user or password");
+    let given: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
+    let (Some(user), Some(password)) = (given["user"].as_str(), given["password"].as_str()) else {
+        return wrong();
+    };
+    let now = std::time::Instant::now();
+    let hash = {
+        let mut state = state.lock().expect("api state");
+        let wrongs = &mut state.logins.wrong;
+        wrongs.retain(|_, (times, until)| {
+            times.retain(|time| now.duration_since(*time) < LOCKOUT);
+            !times.is_empty() || until.is_some_and(|until| now < until)
+        });
+        if wrongs.get(user).and_then(|(_, until)| *until).is_some_and(|until| now < until) {
+            return store::Reply::new(429, "auth.login: too many tries, wait 15 minutes");
+        }
+        state.accounts.as_ref().and_then(|accounts| accounts.password_of(user))
+    };
+    let right = accounts::verify_password(password, hash.as_deref().unwrap_or(accounts::decoy_hash())) && hash.is_some();
+    let mut state = state.lock().expect("api state");
+    if !right {
+        let (times, until) = state.logins.wrong.entry(user.to_string()).or_default();
+        times.push(now);
+        if times.len() >= 5 {
+            *until = Some(now + LOCKOUT);
+        }
+        return wrong();
+    }
+    state.logins.wrong.remove(user);
+    let Some(caller) = state.accounts.as_ref().and_then(|accounts| accounts.session_caller(user, hash.as_deref().unwrap_or(""))) else {
+        return wrong();
+    };
+    let id = match accounts::random_hex(32) {
+        Ok(id) => id,
+        Err(why) => return store::Reply::new(500, why),
+    };
+    state.logins.sessions.insert(
+        accounts::hash_of(&id),
+        (user.to_string(), hash.unwrap_or_default(), now + SESSION),
+    );
+    let mut reply = store::Reply::new(200, caller.describe().to_string());
+    reply.headers.push(format!("Set-Cookie: kluge_session={id}; {COOKIE_ATTRIBUTES}; Max-Age={}", SESSION.as_secs()));
+    reply
 }
 
 /// The head of a request, and the bytes of the body read along with it.

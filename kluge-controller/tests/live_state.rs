@@ -32,6 +32,7 @@ fn state() -> State {
         apiserver: None,
         store: None,
         accounts: None,
+        logins: Default::default(),
     }
 }
 

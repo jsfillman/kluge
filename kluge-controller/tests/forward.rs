@@ -30,6 +30,7 @@ fn state(base: String) -> State {
         apiserver: Some(base),
         store: None,
         accounts: None,
+        logins: Default::default(),
     }
 }
 

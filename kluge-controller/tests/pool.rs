@@ -27,6 +27,7 @@ fn apply_pool_replaces_an_empty_list() {
         apiserver: None,
         store: None,
         accounts: None,
+        logins: Default::default(),
     };
     let nodes = r#"{
       "items": [{
