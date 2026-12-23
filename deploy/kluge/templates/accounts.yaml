@@ -1,0 +1,9 @@
+{{- if eq .Values.auth.provider "local" }}
+# No `data` here: an upgrade then leaves the users that
+# `kluge-controller user` wrote.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: kluge-accounts
+  namespace: kluge
+{{- end }}

@@ -1,0 +1,44 @@
+apiVersion: kueue.x-k8s.io/v1beta1
+kind: ResourceFlavor
+metadata:
+  name: kluge-reserved
+spec:
+  nodeLabels:
+    kluge.dev/gpu: {{ .Values.pool.gpu | quote }}
+  tolerations:
+    - key: kluge.dev/pool
+      operator: Equal
+      value: reserved
+      effect: NoSchedule
+    # Clouds put this on every NVIDIA node. See docs/spec/cluster.md.
+    - key: nvidia.com/gpu
+      operator: Exists
+      effect: NoSchedule
+---
+apiVersion: kueue.x-k8s.io/v1beta1
+kind: ClusterQueue
+metadata:
+  name: kluge
+spec:
+  namespaceSelector: {}
+  resourceGroups:
+    # Kueue refuses a workload that requests a resource the queue does not
+    # cover. Only the GPU quota rations anything. See docs/spec/cluster.md.
+    - coveredResources: ["nvidia.com/gpu", "cpu", "memory"]
+      flavors:
+        - name: kluge-reserved
+          resources:
+            - name: nvidia.com/gpu
+              nominalQuota: {{ .Values.team.maxGpus }}
+            - name: cpu
+              nominalQuota: "1000000"
+            - name: memory
+              nominalQuota: 1000000Gi
+---
+apiVersion: kueue.x-k8s.io/v1beta1
+kind: LocalQueue
+metadata:
+  name: kluge
+  namespace: kluge
+spec:
+  clusterQueue: kluge

@@ -1,0 +1,34 @@
+# The ReadWriteMany claim named team that every run pod and the controller
+# mount. lib.sh puts the server's address in for ${SERVER}: the kubelet
+# mounts NFS from the node and cannot resolve a cluster DNS name.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: kluge-team
+spec:
+  capacity:
+    storage: 2Gi
+  accessModes: ["ReadWriteMany"]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    name: team
+    namespace: kluge
+  mountOptions:
+    - nfsvers=4
+  nfs:
+    server: ${SERVER}
+    path: /
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: team
+  namespace: kluge
+spec:
+  accessModes: ["ReadWriteMany"]
+  storageClassName: ""
+  volumeName: kluge-team
+  resources:
+    requests:
+      storage: 2Gi

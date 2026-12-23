@@ -1,0 +1,21 @@
+[package]
+name = "kluge-desk"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The Kluge load window. A view of `kluge load --json` and `kluge logs`, drawn with ST-UI."
+
+# Its own workspace. ST-UI is a private repository, and the workspace at
+# the root must build without it. See docs/spec/desktop.md "ST-UI".
+[workspace]
+
+[dependencies]
+st-ui = { path = "../../../simian-terminal/st-ui/crates/st-ui", features = ["skia"] }
+skia-safe = "0.84"
+winit = "0.28"
+softbuffer = "0.3"
+serde_json = "1"
+
+[[bin]]
+name = "kluge-desk"
+path = "src/main.rs"

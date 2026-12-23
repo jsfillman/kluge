@@ -1,0 +1,31 @@
+pool:
+  gpu: h100
+team:
+  root: /scratch/kernel-search
+  names: []
+  claim: team
+  memory: 16Gi
+  maxWall: 8h
+  maxGpus: 8
+auth:
+  # `local` keeps the accounts in the Secret kluge-accounts. Empty asks nobody
+  # who they are: anyone who can reach the API can use it.
+  provider: local
+volume:
+  # `team` offers the team root to the laptop. Empty offers nothing.
+  cache: ""
+  spill: 1Gi
+image:
+  allow: []
+  requireDigest: false
+webhook:
+  caBundle: ""
+controller:
+  image: kluge-controller:latest
+  pullPolicy: IfNotPresent
+  # Secrets in the kluge namespace to pull the image with. See
+  # deploy/image/lib.sh.
+  imagePullSecrets: []
+  proxyImage: registry.k8s.io/kubectl:v1.31.1
+  nodeSelector: {}
+  tolerations: []

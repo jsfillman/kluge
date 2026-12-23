@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Kluge load</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 1440px;
+    height: 520px;
+    background: #070908;
+    color: #f3f1ea;
+    font-family: Inter, "Liberation Sans", sans-serif;
+    overflow: hidden;
+  }
+  .app {
+    height: 520px;
+    padding: 28px 32px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  .top {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+  }
+  .word {
+    font-weight: 650;
+    letter-spacing: 0.22em;
+    font-size: 15px;
+    color: #3d9a68;
+  }
+  .who {
+    text-align: right;
+  }
+  .who strong {
+    display: block;
+    font-size: 18px;
+    font-weight: 560;
+    letter-spacing: -0.02em;
+  }
+  .who span {
+    color: #9aa59c;
+    font-size: 13px;
+  }
+  .stats {
+    display: grid;
+    grid-template-columns: 1.4fr 1fr 1fr 1fr;
+    gap: 12px;
+  }
+  .card {
+    background: #101412;
+    border: 1px solid #243028;
+    border-radius: 10px;
+    padding: 16px 18px 14px;
+  }
+  .card .label {
+    font-size: 11px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: #7d8a80;
+    font-weight: 600;
+  }
+  .card .n {
+    margin-top: 6px;
+    font-size: 34px;
+    letter-spacing: -0.04em;
+    font-weight: 560;
+    line-height: 1;
+  }
+  .card .n em {
+    font-style: normal;
+    color: #8f9b93;
+    font-size: 16px;
+    letter-spacing: 0;
+    margin-left: 4px;
+  }
+  .card .sub {
+    margin-top: 8px;
+    color: #b7c2ba;
+    font-size: 13px;
+  }
+  .bar {
+    margin-top: 14px;
+    height: 8px;
+    border-radius: 99px;
+    display: flex;
+    overflow: hidden;
+    background: #1c2420;
+  }
+  .bar i { display: block; height: 100%; }
+  .busy { width: 72%; background: #1c6b45; }
+  .held { width: 10%; background: #c6a15a; }
+  .free { width: 18%; background: #3d9a68; }
+  .legend {
+    display: flex;
+    gap: 16px;
+    margin-top: 8px;
+    color: #9aa59c;
+    font-size: 12px;
+  }
+  .legend b {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    margin-right: 6px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  th {
+    text-align: left;
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: #7d8a80;
+    font-weight: 600;
+    padding: 0 10px 10px;
+  }
+  td {
+    padding: 12px 10px;
+    border-top: 1px solid #243028;
+    font-size: 15px;
+    vertical-align: middle;
+  }
+  td.name { font-weight: 580; letter-spacing: -0.02em; }
+  td.when {
+    font-family: "JetBrains Mono", "Cascadia Mono", monospace;
+    font-size: 13px;
+    color: #e7efe9;
+  }
+  .pill {
+    display: inline-block;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #d7ecdf;
+    background: #163526;
+    border-radius: 99px;
+    padding: 4px 8px;
+    font-weight: 650;
+  }
+  .muted { color: #9aa59c; }
+  .jobs {
+    background: #101412;
+    border: 1px solid #243028;
+    border-radius: 10px;
+    padding: 16px 12px 8px;
+    flex: 1;
+  }
+  .jobs h2 {
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: #3d9a68;
+    padding: 0 10px 12px;
+  }
+</style>
+</head>
+<body>
+  <div class="app">
+    <div class="top">
+      <div class="word">KLUGE</div>
+      <div class="who">
+        <strong>Atlas lab</strong>
+        <span>Tuesday afternoon</span>
+      </div>
+    </div>
+    <div class="stats">
+      <div class="card">
+        <div class="label">Cluster</div>
+        <div class="bar"><i class="busy"></i><i class="held"></i><i class="free"></i></div>
+        <div class="legend">
+          <span><b style="background:#1c6b45"></b>Busy 186</span>
+          <span><b style="background:#c6a15a"></b>Held 24</span>
+          <span><b style="background:#3d9a68"></b>Free 42</span>
+        </div>
+      </div>
+      <div class="card">
+        <div class="label">Yours, running</div>
+        <div class="n">32<em>GPUs</em></div>
+        <div class="sub">one job in flight</div>
+      </div>
+      <div class="card">
+        <div class="label">Yours, waiting</div>
+        <div class="n">12<em>GPUs</em></div>
+        <div class="sub">about 40 GPU-hours</div>
+      </div>
+      <div class="card">
+        <div class="label">Next opening</div>
+        <div class="n">18<em>min</em></div>
+        <div class="sub">held for the long run</div>
+      </div>
+    </div>
+    <div class="jobs">
+      <h2>Your queue</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Job</th>
+            <th>Size</th>
+            <th>Starts</th>
+            <th>Finishes</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="name">train-atlas</td>
+            <td>8 × H100 · 6h</td>
+            <td class="when">~ 40 min</td>
+            <td class="when">~ 6h 40m</td>
+            <td><span class="pill">Project Atlas</span></td>
+          </tr>
+          <tr>
+            <td class="name">sweep-12</td>
+            <td>4 × H100 · 90m</td>
+            <td class="when">~ 18 min</td>
+            <td class="when">~ 1h 48m</td>
+            <td class="muted">short work</td>
+          </tr>
+          <tr>
+            <td class="name">debug-attn</td>
+            <td>1 × H100 · 20m</td>
+            <td class="when">~ 12 min</td>
+            <td class="when">~ 32 min</td>
+            <td class="muted">short work</td>
+          </tr>
+          <tr>
+            <td class="name">notes-q</td>
+            <td>8 × H100 · 4h</td>
+            <td class="when">~ 3h 10m</td>
+            <td class="when">~ 7h</td>
+            <td class="muted">normal priority</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</body>
+</html>

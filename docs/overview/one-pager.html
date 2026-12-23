@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Kluge</title>
+<style>
+  @page { size: 11in 8.5in; margin: 0; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 11in;
+    height: 8.5in;
+    overflow: hidden;
+    background: #f3f1ea;
+    color: #141715;
+    font-family: Inter, "Liberation Sans", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .sheet {
+    width: 11in;
+    height: 8.5in;
+    display: flex;
+    flex-direction: column;
+    background: #f3f1ea;
+  }
+  header {
+    height: 0.72in;
+    background: #050605;
+    display: flex;
+    align-items: center;
+    padding: 0 0.38in;
+    gap: 0.28in;
+    flex: none;
+  }
+  header img { height: 0.52in; width: auto; display: block; }
+  .brand {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 0.03in;
+  }
+  .kicker {
+    font-size: 7.5pt;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: #3d9a68;
+    font-weight: 600;
+  }
+  .brand p {
+    color: #f3f1ea;
+    font-size: 11.5pt;
+    font-weight: 500;
+    letter-spacing: -0.015em;
+  }
+  .body {
+    flex: 1;
+    min-height: 0;
+    padding: 0.16in 0.38in 0.1in;
+    display: flex;
+    flex-direction: column;
+    gap: 0.1in;
+  }
+  .intro {
+    display: grid;
+    grid-template-columns: 1fr 3.15in;
+    gap: 0.2in;
+    align-items: stretch;
+  }
+  h1 {
+    font-size: 21pt;
+    line-height: 1.05;
+    letter-spacing: -0.03em;
+    font-weight: 600;
+    color: #101311;
+    margin-bottom: 0.06in;
+  }
+  .deck {
+    font-size: 10pt;
+    line-height: 1.35;
+    color: #2a332e;
+  }
+  .editor {
+    background: #101311;
+    color: #e7f0ea;
+    border-radius: 5px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .editor .tab {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0.05in 0.1in;
+    background: #0a0c0b;
+    color: #8fbfa4;
+    font-size: 7pt;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    font-weight: 600;
+  }
+  .editor .lines {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.08in;
+    padding: 0.08in 0.1in 0.09in;
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-size: 8pt;
+    line-height: 1.45;
+  }
+  .editor .code { flex: 1; min-width: 0; }
+  .editor .code > div { white-space: nowrap; }
+  .ln { color: #5e6b64; display: inline-block; width: 0.16in; }
+  .ghost { color: #6ea888; }
+  .caret {
+    display: inline-block;
+    width: 1px;
+    height: 0.1in;
+    background: #3d9a68;
+    vertical-align: text-bottom;
+    margin-left: 1px;
+  }
+  .popup {
+    align-self: flex-start;
+    margin-top: 1.45em;
+    background: #18211c;
+    border: 1px solid #1c6b45;
+    border-radius: 3px;
+    min-width: 1.15in;
+    padding: 0.03in 0;
+  }
+  .popup div {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.16in;
+    padding: 0.02in 0.08in;
+    color: #c5ddd0;
+    font-size: 7.5pt;
+  }
+  .popup div.on { background: #1c6b45; color: #f4f1ea; }
+  .popup span { color: #9fb8aa; font-size: 7pt; }
+  .popup div.on span { color: #d7efe3; }
+  .command {
+    background: #101311;
+    color: #f4f1ea;
+    border-radius: 4px;
+    padding: 0.07in 0.14in;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.14in;
+    flex: none;
+  }
+  .command code {
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-size: 9.5pt;
+  }
+  .command span {
+    font-size: 7pt;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: #3d9a68;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .benefits {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 0.08in 0.16in;
+    flex: none;
+  }
+  article {
+    border-top: 1.5px solid #1c6b45;
+    padding-top: 0.05in;
+  }
+  article h2 {
+    font-size: 7.5pt;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: #1c6b45;
+    font-weight: 600;
+    margin-bottom: 0.03in;
+  }
+  article p {
+    font-size: 8.25pt;
+    line-height: 1.32;
+    color: #24302a;
+  }
+  .shot {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .shot .kicker { margin-bottom: 0.04in; flex: none; }
+  .frame {
+    flex: 1;
+    min-height: 0;
+    background: #070908;
+    border-radius: 5px;
+    overflow: hidden;
+    line-height: 0;
+  }
+  .frame img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    object-position: center center;
+    display: block;
+    background: #070908;
+  }
+  footer {
+    height: 0.26in;
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 0.38in;
+    border-top: 1.5px solid #1c6b45;
+    font-size: 7.5pt;
+    color: #3d4a42;
+  }
+  footer strong {
+    letter-spacing: 0.18em;
+    font-weight: 700;
+    color: #1c6b45;
+  }
+</style>
+</head>
+<body>
+  <div class="sheet">
+    <header>
+      <img src="logo.jpg" alt="Kluge" />
+      <div class="brand">
+        <div class="kicker">The front door to GPU work</div>
+        <p>Write a job. See when it will run.</p>
+      </div>
+    </header>
+    <div class="body">
+      <div class="intro">
+        <div>
+          <h1>A job is a sentence. The batch file you have still runs.</h1>
+          <p class="deck">Kluge is how a research team asks for GPUs. Say the job, or hand over the script you already wrote. If it should not run, the answer comes back with the reason and the fix, before anyone waits in line.</p>
+        </div>
+        <aside class="editor" aria-label="Job editor with hints">
+          <div class="tab"><span>atlas.kluge</span><span>Hints</span></div>
+          <div class="lines">
+            <div class="code">
+              <div><span class="ln">1</span>run train.py</div>
+              <div><span class="ln">2</span>on 8 h<span class="caret"></span><span class="ghost">100</span></div>
+              <div><span class="ln">3</span>across 4</div>
+              <div><span class="ln">4</span>for 6 hours</div>
+              <div><span class="ln">5</span>into results</div>
+              <div><span class="ln">6</span>project atlas</div>
+            </div>
+            <div class="popup">
+              <div class="on"><em>h100</em><span>42 free</span></div>
+              <div><em>h200</em><span>8 free</span></div>
+            </div>
+          </div>
+        </aside>
+      </div>
+      <div class="command">
+        <code>kluge run train.py on 8 h100 across 4 for 6 hours into results</code>
+        <span>Or one line</span>
+      </div>
+      <div class="benefits">
+        <article>
+          <h2>Creating a job</h2>
+          <p>Name the script, the GPUs, the machines, the time, and where the results land. That sentence is the job. Short forms are enough. Shut the laptop. The work continues.</p>
+        </article>
+        <article>
+          <h2>Your sbatch files</h2>
+          <p>Point Kluge at a batch script you already have. Name, machines, GPUs, CPUs, memory, time, output, and directory come across. The script body is the job.</p>
+        </article>
+        <article>
+          <h2>An editor with hints</h2>
+          <p>Write the job in place. The next word is offered as you type: a GPU, a duration, a script, a project. The shell answers with the same hints.</p>
+        </article>
+        <article>
+          <h2>One Helm chart</h2>
+          <p>One chart installs Kluge. The same chart upgrades it. Day to day, operators keep the practice they already use to run the machines.</p>
+        </article>
+        <article>
+          <h2>AI priority scheduler</h2>
+          <p>Brief jobs keep a share of the machines, and a long run keeps its place. Name the projects that should go first. The scheduler reads each job and moves it up only when the work matches.</p>
+        </article>
+        <article>
+          <h2>The folder</h2>
+          <p>The project appears on the workstation like a drive. Drag a file in. Drag one result out. Large files stay put until you ask for that one.</p>
+        </article>
+      </div>
+      <figure class="shot">
+        <div class="kicker">The picture the lab shares</div>
+        <div class="frame">
+          <img src="dashboard.png" alt="Cluster load, your jobs, and when each one starts and finishes" />
+        </div>
+      </figure>
+    </div>
+    <footer>
+      <strong>KLUGE</strong>
+      <span>One chart. One sentence. A fair line for the GPUs.</span>
+    </footer>
+  </div>
+</body>
+</html>
